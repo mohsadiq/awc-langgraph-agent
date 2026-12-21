@@ -1,15 +1,11 @@
 import argparse
-from pathlib import Path
 
-from awc_agent.rag.chunking import chunk_documents
-from awc_agent.rag.loaders import load_markdown_dir, load_pdf_dir
-
-DATA = Path("data")
+from awc_agent.config import get_settings
+from awc_agent.rag.index import build_chunks, get_vector_store, index_chunks
 
 
 def cmd_chunks(args: argparse.Namespace) -> None:
-    docs = load_markdown_dir(DATA / "docs") + load_pdf_dir(DATA / "pdfs")
-    chunks = chunk_documents(docs)
+    chunks = build_chunks(get_settings().data_dir)
     if args.source:
         chunks = [c for c in chunks if args.source in str(c.metadata["source"])]
 
@@ -21,6 +17,13 @@ def cmd_chunks(args: argparse.Namespace) -> None:
             print(c.text, "\n" + "-" * 60)
 
 
+def cmd_ingest(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    chunks = build_chunks(settings.data_dir)
+    upserted, deleted = index_chunks(get_vector_store(settings), chunks)
+    print(f"Indexed {upserted} chunks, removed {deleted} stale -> {settings.chroma_dir}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="awc-agent")
     sub = parser.add_subparsers(required=True)
@@ -30,6 +33,9 @@ def main() -> None:
     chunks.add_argument("--limit", type=int, default=20)
     chunks.add_argument("--full", action="store_true", help="Print chunk text")
     chunks.set_defaults(func=cmd_chunks)
+
+    ingest = sub.add_parser("ingest", help="Load, chunk and index all documents")
+    ingest.set_defaults(func=cmd_ingest)
 
     args = parser.parse_args()
     args.func(args)
