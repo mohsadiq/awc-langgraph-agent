@@ -1,5 +1,4 @@
 from dataclasses import dataclass, field
-from typing import Protocol
 
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
@@ -27,10 +26,6 @@ PROMPT = ChatPromptTemplate.from_messages(
 )
 
 
-class Retriever(Protocol):
-    def invoke(self, query: str) -> list[Document]: ...
-
-
 @dataclass
 class Answer:
     text: str
@@ -51,8 +46,7 @@ def format_context(docs: list[Document]) -> str:
     return "\n\n".join(f"{citation_label(d)}\n{d.page_content}" for d in docs)
 
 
-def answer_question(question: str, retriever: Retriever, llm: BaseChatModel) -> Answer:
-    docs = retriever.invoke(question)
+def generate_answer(question: str, docs: list[Document], llm: BaseChatModel) -> Answer:
     chain = PROMPT | llm | StrOutputParser()
     text = chain.invoke({"question": question, "context": format_context(docs)}).strip()
 
