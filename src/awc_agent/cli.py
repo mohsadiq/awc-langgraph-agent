@@ -7,6 +7,7 @@ from langchain_mcp_adapters.resources import load_mcp_resources
 from langchain_mcp_adapters.tools import load_mcp_tools
 
 from awc_agent.config import get_settings
+from awc_agent.graph import create_agent
 from awc_agent.models import get_chat_model
 from awc_agent.nodes.router import build_classifier, route_question
 from awc_agent.rag.answer import citation_label
@@ -18,6 +19,22 @@ from awc_agent.tools.mcp_client import get_mcp_client, tool_text
 
 TOP_PRODUCTS_SQL = "SELECT TOP 3 Name, ListPrice FROM SalesLT.Product ORDER BY ListPrice DESC"
 DELETE_SQL = "DELETE FROM SalesLT.Product"
+
+
+async def _chat() -> None:
+    async with get_mcp_client().session("sqlguard") as session:
+        agent = await create_agent(session)
+        print("Ask about AWC products, orders or policies. Empty line to quit.")
+        while True:
+            question = (await asyncio.to_thread(input, "\nyou> ")).strip()
+            if not question:
+                break
+            state = await agent.ainvoke({"question": question})
+            print(f"[route: {state['route']}]\n{state['answer']}")
+
+
+def cmd_chat(args: argparse.Namespace) -> None:
+    asyncio.run(_chat())
 
 
 def cmd_route_eval(args: argparse.Namespace) -> None:
@@ -132,6 +149,9 @@ def main() -> None:
     route_eval = sub.add_parser("route-eval", help="Measure router accuracy on a labelled set")
     route_eval.add_argument("--file", default="evals/routing.jsonl")
     route_eval.set_defaults(func=cmd_route_eval)
+
+    chat = sub.add_parser("chat", help="Chat with the full agent")
+    chat.set_defaults(func=cmd_chat)
 
     args = parser.parse_args()
     args.func(args)
