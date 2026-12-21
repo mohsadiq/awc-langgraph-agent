@@ -10,7 +10,7 @@ from awc_agent.rag.answer import citation_label
 from awc_agent.rag.index import build_chunks, get_vector_store, index_chunks
 from awc_agent.rag.retriever import HybridRetriever
 from awc_agent.subgraphs.rag_agent import build_rag_graph
-from awc_agent.tools.mcp_client import get_mcp_client
+from awc_agent.tools.mcp_client import get_mcp_client, tool_text
 
 TOP_PRODUCTS_SQL = "SELECT TOP 3 Name, ListPrice FROM SalesLT.Product ORDER BY ListPrice DESC"
 DELETE_SQL = "DELETE FROM SalesLT.Product"
@@ -24,8 +24,8 @@ async def _mcp_check() -> None:
         glossary = await load_mcp_resources(session, uris=["docs://glossary"])
         print("Glossary:", glossary[0].as_string()[:80], "...")
 
-        print(await tools["run_select"].ainvoke({"sql": TOP_PRODUCTS_SQL}))
-        print(await tools["run_select"].ainvoke({"sql": DELETE_SQL}))
+        print(tool_text(await tools["run_select"].ainvoke({"sql": TOP_PRODUCTS_SQL})))
+        print(tool_text(await tools["run_select"].ainvoke({"sql": DELETE_SQL})))
 
 
 def cmd_mcp_check(args: argparse.Namespace) -> None:
