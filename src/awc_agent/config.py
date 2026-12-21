@@ -20,6 +20,8 @@ class Settings(BaseSettings):
 
     sqlguard_dir: Path = Path("../sqlguard-mcp")
 
+    actions_log: Path = Path("actions.jsonl")
+
 
 @lru_cache
 def get_settings() -> Settings:
