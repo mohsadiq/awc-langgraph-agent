@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     chroma_dir: Path = Path(".chroma")
     chroma_collection: str = "awc_docs"
 
+    llm_provider: str = "ollama"
+    llm_model: str = "llama3.1:8b"
+
 
 @lru_cache
 def get_settings() -> Settings:
