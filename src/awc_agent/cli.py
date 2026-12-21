@@ -1,7 +1,21 @@
 import argparse
 
 from awc_agent.config import get_settings
+from awc_agent.models import get_chat_model
+from awc_agent.rag.answer import answer_question, citation_label
 from awc_agent.rag.index import build_chunks, get_vector_store, index_chunks
+from awc_agent.rag.retriever import HybridRetriever
+
+
+def cmd_ask(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    retriever = HybridRetriever(get_vector_store(settings))
+    result = answer_question(args.question, retriever, get_chat_model(settings))
+    print(result.text)
+    if result.sources:
+        print("\nSources:")
+        for d in result.sources:
+            print(f"  {citation_label(d)} {d.metadata['source']}")
 
 
 def cmd_chunks(args: argparse.Namespace) -> None:
@@ -36,6 +50,10 @@ def main() -> None:
 
     ingest = sub.add_parser("ingest", help="Load, chunk and index all documents")
     ingest.set_defaults(func=cmd_ingest)
+
+    ask = sub.add_parser("ask", help="Answer a question from the documents")
+    ask.add_argument("question")
+    ask.set_defaults(func=cmd_ask)
 
     args = parser.parse_args()
     args.func(args)
