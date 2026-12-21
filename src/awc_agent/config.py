@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     llm_provider: str = "ollama"
     llm_model: str = "llama3.1:8b"
 
+    sqlguard_dir: Path = Path("../sqlguard-mcp")
+
 
 @lru_cache
 def get_settings() -> Settings:

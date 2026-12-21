@@ -1,4 +1,8 @@
 import argparse
+import asyncio
+
+from langchain_mcp_adapters.resources import load_mcp_resources
+from langchain_mcp_adapters.tools import load_mcp_tools
 
 from awc_agent.config import get_settings
 from awc_agent.models import get_chat_model
@@ -6,6 +10,26 @@ from awc_agent.rag.answer import citation_label
 from awc_agent.rag.index import build_chunks, get_vector_store, index_chunks
 from awc_agent.rag.retriever import HybridRetriever
 from awc_agent.subgraphs.rag_agent import build_rag_graph
+from awc_agent.tools.mcp_client import get_mcp_client
+
+TOP_PRODUCTS_SQL = "SELECT TOP 3 Name, ListPrice FROM SalesLT.Product ORDER BY ListPrice DESC"
+DELETE_SQL = "DELETE FROM SalesLT.Product"
+
+
+async def _mcp_check() -> None:
+    async with get_mcp_client().session("sqlguard") as session:
+        tools = {t.name: t for t in await load_mcp_tools(session)}
+        print("Tools:", ", ".join(tools))
+
+        glossary = await load_mcp_resources(session, uris=["docs://glossary"])
+        print("Glossary:", glossary[0].as_string()[:80], "...")
+
+        print(await tools["run_select"].ainvoke({"sql": TOP_PRODUCTS_SQL}))
+        print(await tools["run_select"].ainvoke({"sql": DELETE_SQL}))
+
+
+def cmd_mcp_check(args: argparse.Namespace) -> None:
+    asyncio.run(_mcp_check())
 
 
 def cmd_ask(args: argparse.Namespace) -> None:
@@ -57,6 +81,9 @@ def main() -> None:
     ask = sub.add_parser("ask", help="Answer a question from the documents")
     ask.add_argument("question")
     ask.set_defaults(func=cmd_ask)
+
+    mcp_check = sub.add_parser("mcp-check", help="Connect to sqlguard-mcp and run a smoke test")
+    mcp_check.set_defaults(func=cmd_mcp_check)
 
     args = parser.parse_args()
     args.func(args)
