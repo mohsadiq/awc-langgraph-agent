@@ -1,11 +1,14 @@
 import argparse
 import asyncio
+import json
+from pathlib import Path
 
 from langchain_mcp_adapters.resources import load_mcp_resources
 from langchain_mcp_adapters.tools import load_mcp_tools
 
 from awc_agent.config import get_settings
 from awc_agent.models import get_chat_model
+from awc_agent.nodes.router import build_classifier, route_question
 from awc_agent.rag.answer import citation_label
 from awc_agent.rag.index import build_chunks, get_vector_store, index_chunks
 from awc_agent.rag.retriever import HybridRetriever
@@ -15,6 +18,22 @@ from awc_agent.tools.mcp_client import get_mcp_client, tool_text
 
 TOP_PRODUCTS_SQL = "SELECT TOP 3 Name, ListPrice FROM SalesLT.Product ORDER BY ListPrice DESC"
 DELETE_SQL = "DELETE FROM SalesLT.Product"
+
+
+def cmd_route_eval(args: argparse.Namespace) -> None:
+    classifier = build_classifier(get_chat_model())
+    rows = [json.loads(line) for line in Path(args.file).read_text().splitlines() if line.strip()]
+
+    correct = 0
+    for row in rows:
+        decision = route_question(row["question"], classifier)
+        if decision.route == row["route"]:
+            correct += 1
+        else:
+            print(f"MISS expected={row['route']} got={decision.route} | {row['question']}")
+            print(f"     signals: {decision.signals}")
+
+    print(f"\nRouting accuracy: {correct}/{len(rows)} = {correct / len(rows):.0%}")
 
 
 async def _sql(question: str) -> None:
@@ -109,6 +128,10 @@ def main() -> None:
     sql = sub.add_parser("sql", help="Answer a data question via sqlguard-mcp")
     sql.add_argument("question")
     sql.set_defaults(func=cmd_sql)
+
+    route_eval = sub.add_parser("route-eval", help="Measure router accuracy on a labelled set")
+    route_eval.add_argument("--file", default="evals/routing.jsonl")
+    route_eval.set_defaults(func=cmd_route_eval)
 
     args = parser.parse_args()
     args.func(args)

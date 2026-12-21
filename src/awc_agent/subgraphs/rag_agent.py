@@ -63,7 +63,7 @@ def build_rag_graph(retriever: Retriever, llm: BaseChatModel, max_rewrites: int 
         return {"docs": relevant}
 
     def rewrite(state: RagState) -> RagState:
-        query = rewriter.invoke({"question": state["question"]}).strip()
+        query = rewriter.invoke({"question": state["question"]}).strip().strip("\"'")
         return {"query": query, "rewrites": state.get("rewrites", 0) + 1}
 
     def generate(state: RagState) -> RagState:
