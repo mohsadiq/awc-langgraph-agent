@@ -10,10 +10,31 @@ from awc_agent.rag.answer import citation_label
 from awc_agent.rag.index import build_chunks, get_vector_store, index_chunks
 from awc_agent.rag.retriever import HybridRetriever
 from awc_agent.subgraphs.rag_agent import build_rag_graph
+from awc_agent.subgraphs.sql_agent import build_sql_graph
 from awc_agent.tools.mcp_client import get_mcp_client, tool_text
 
 TOP_PRODUCTS_SQL = "SELECT TOP 3 Name, ListPrice FROM SalesLT.Product ORDER BY ListPrice DESC"
 DELETE_SQL = "DELETE FROM SalesLT.Product"
+
+
+async def _sql(question: str) -> None:
+    settings = get_settings()
+    async with get_mcp_client(settings).session("sqlguard") as session:
+        tools = {t.name: t for t in await load_mcp_tools(session)}
+        glossary = (await load_mcp_resources(session, uris=["docs://glossary"]))[0].as_string()
+
+        async def run_sql(sql: str) -> str:
+            return tool_text(await tools["run_select"].ainvoke({"sql": sql}))
+
+        graph = build_sql_graph(run_sql, get_chat_model(settings), glossary)
+        state = await graph.ainvoke({"question": question})
+
+    print(f"SQL ({state['attempts']} attempt(s)):\n{state['sql']}\n")
+    print(state["error"] or state["result"])
+
+
+def cmd_sql(args: argparse.Namespace) -> None:
+    asyncio.run(_sql(args.question))
 
 
 async def _mcp_check() -> None:
@@ -84,6 +105,10 @@ def main() -> None:
 
     mcp_check = sub.add_parser("mcp-check", help="Connect to sqlguard-mcp and run a smoke test")
     mcp_check.set_defaults(func=cmd_mcp_check)
+
+    sql = sub.add_parser("sql", help="Answer a data question via sqlguard-mcp")
+    sql.add_argument("question")
+    sql.set_defaults(func=cmd_sql)
 
     args = parser.parse_args()
     args.func(args)
