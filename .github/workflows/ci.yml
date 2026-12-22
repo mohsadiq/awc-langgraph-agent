@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Tests use fake models and never trace; make sure nothing is sent anywhere.
+      LANGSMITH_TRACING: "false"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.10.6"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Check formatting
+        run: uv run ruff format --check .
+
+      # Includes the red-team set and the golden-set consistency checks.
+      - name: Test
+        run: uv run pytest -v
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build image
+        run: docker build -t awc-agent:ci .
+
+      - name: Smoke test
+        run: |
+          docker run --rm --entrypoint sh awc-agent:ci -c \
+            "awc-agent --help > /dev/null && command -v sqlguard-mcp && odbcinst -q -d"
