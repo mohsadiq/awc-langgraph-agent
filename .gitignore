@@ -36,7 +36,7 @@ evals/reports/
 # OS / editors
 .DS_Store
 .idea/
-.vscode/PLAN.md
+.vscode/
 
 actions.jsonl
 guard.jsonl
