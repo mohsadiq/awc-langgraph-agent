@@ -1,15 +1,19 @@
 import argparse
 import asyncio
 import json
+import time
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 from langchain_mcp_adapters.resources import load_mcp_resources
 from langchain_mcp_adapters.tools import load_mcp_tools
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
 from awc_agent.config import get_settings
+from awc_agent.evaluation import load_cases, run_case, summarize, write_report
 from awc_agent.graph import create_agent
 from awc_agent.models import get_chat_model
 from awc_agent.nodes.router import build_classifier, route_question
@@ -70,6 +74,41 @@ async def _chat(thread_id: str) -> None:
 
 def cmd_chat(args: argparse.Namespace) -> None:
     asyncio.run(_chat(args.thread or uuid.uuid4().hex[:8]))
+
+
+async def _eval(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    cases = load_cases(Path(args.file))
+    if args.bucket:
+        cases = [c for c in cases if c["bucket"] in args.bucket]
+    if args.limit:
+        cases = cases[: args.limit]
+
+    run_id = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    results = []
+    async with get_mcp_client(settings).session("sqlguard") as session:
+        # In-memory checkpointer: eval threads are throwaway and never touch checkpoints.db.
+        agent = await create_agent(session, settings, checkpointer=InMemorySaver())
+        started = time.perf_counter()
+        for i, case in enumerate(cases, 1):
+            result = await run_case(agent, case, run_id)
+            status = "PASS" if result.passed else "FAIL"
+            failed = result.error or ", ".join(k for k, v in result.checks.items() if not v)
+            print(
+                f"[{i:>2}/{len(cases)}] {status} {case['id']:<8} {result.latency_s:5.1f}s {failed}"
+            )
+            results.append(result)
+
+    summary = summarize(results)
+    report = write_report(results, Path(args.out), settings.llm_model, run_id)
+    print(
+        f"\n{summary['passed']}/{summary['total']} passed "
+        f"in {time.perf_counter() - started:.0f}s. Report: {report}"
+    )
+
+
+def cmd_eval(args: argparse.Namespace) -> None:
+    asyncio.run(_eval(args))
 
 
 def cmd_route_eval(args: argparse.Namespace) -> None:
@@ -181,6 +220,13 @@ def main() -> None:
     sql = sub.add_parser("sql", help="Answer a data question via sqlguard-mcp")
     sql.add_argument("question")
     sql.set_defaults(func=cmd_sql)
+
+    eval_ = sub.add_parser("eval", help="Run the golden set through the full agent")
+    eval_.add_argument("--file", default="evals/golden.jsonl")
+    eval_.add_argument("--out", default="evals/reports")
+    eval_.add_argument("--bucket", action="append", help="Only this bucket (repeatable)")
+    eval_.add_argument("--limit", type=int, help="Only the first N cases")
+    eval_.set_defaults(func=cmd_eval)
 
     route_eval = sub.add_parser("route-eval", help="Measure router accuracy on a labelled set")
     route_eval.add_argument("--file", default="evals/routing.jsonl")
