@@ -12,6 +12,8 @@ RunSql = Callable[[str, str], Awaitable[str]]
 
 ERROR_PREFIXES = ("ERROR:", "REJECTED:")
 FENCE_RE = re.compile(r"```(?:sql)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
+# Terminal colour/underline codes that sqlglot puts in parse errors.
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 NON_RETRYABLE = ("permission was denied",)
 
 SQL_PROMPT = ChatPromptTemplate.from_messages(
@@ -42,6 +44,8 @@ class SqlState(TypedDict, total=False):
     result: str
     error: str
     attempts: int
+    tried: list[str]
+    repeated: bool
 
 
 CATEGORY_SQL = (
@@ -75,6 +79,10 @@ def category_notes(table: str) -> str:
     )
 
 
+def _normalize(sql: str) -> str:
+    return " ".join(sql.lower().split())
+
+
 def _is_retryable(error: str) -> bool:
     return not any(marker in error.lower() for marker in NON_RETRYABLE)
 
@@ -98,13 +106,24 @@ def build_sql_graph(run_sql: RunSql, llm: BaseChatModel, glossary: str, max_retr
         text = await writer.ainvoke(
             {"glossary": glossary, "question": state["question"], "feedback": feedback}
         )
-        return {"sql": extract_sql(text), "attempts": state.get("attempts", 0) + 1}
+        sql = extract_sql(text)
+        tried = state.get("tried", [])
+        return {
+            "sql": sql,
+            "attempts": state.get("attempts", 0) + 1,
+            "tried": [*tried, _normalize(sql)],
+            "repeated": _normalize(sql) in tried,
+        }
 
     async def execute(state: SqlState) -> SqlState:
         output = await run_sql(state["sql"], state.get("trace_id", ""))
         if output.startswith(ERROR_PREFIXES):
-            return {"error": output, "result": ""}
+            return {"error": ANSI_RE.sub("", output), "result": ""}
         return {"error": "", "result": output}
+
+    def after_write(state: SqlState) -> str:
+        # A repeated query would fail the same way, so stop and keep the last error.
+        return END if state.get("repeated") else "run_sql"
 
     def after_run(state: SqlState) -> str:
         if state["error"] and state["attempts"] <= max_retries and _is_retryable(state["error"]):
@@ -115,6 +134,6 @@ def build_sql_graph(run_sql: RunSql, llm: BaseChatModel, glossary: str, max_retr
     graph.add_node("write_sql", write_sql)
     graph.add_node("run_sql", execute)
     graph.add_edge(START, "write_sql")
-    graph.add_edge("write_sql", "run_sql")
+    graph.add_conditional_edges("write_sql", after_write, ["run_sql", END])
     graph.add_conditional_edges("run_sql", after_run, ["write_sql", END])
     return graph.compile()
