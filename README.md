@@ -159,12 +159,16 @@ Tracing is optional: set `LANGSMITH_API_KEY` and `LANGSMITH_TRACING=true` in `.e
 
 ## Design decisions
 
-- **Explicit graph over a ReAct agent.** Routing, retries and approval are visible edges, so each can be tested with fake models. CI runs the full test suite without an LLM.
-- **Router as yes/no signals, decided in code.** The router answers four yes/no questions and Python picks the route. The model answered the yes/no questions more reliably than it chose between five labels.
-- **Hybrid retrieval.** BM25 finds exact codes like `Touring-1000` that embeddings miss; reciprocal rank fusion merges the two rankings without comparing their scores.
-- **Corrective RAG.** Chunks are graded; if none are relevant, the query is rewritten once, then the agent says it doesn't know rather than guessing.
-- **The database is the security boundary.** The prompt rules and the AST guard are useful, but only the read-only login with column `DENY`s is guaranteed. In testing, the model ignored the prompt rule against selecting customer emails, and the database stopped it.
-- **Deterministic evals.** Expected facts, citations, routes and tool arguments are checked with plain code instead of an LLM judge: free, repeatable, and runnable offline.
+Each has a short record in [docs/adr](docs/adr/).
+
+- **Explicit graph over a ReAct agent** ([ADR 0001](docs/adr/0001-explicit-langgraph-graph.md)). Routing, retries and approval are visible edges, so each can be tested with fake models. CI runs the full test suite without an LLM.
+- **Router as yes/no signals, decided in code** ([ADR 0002](docs/adr/0002-router-signals.md)). The router answers four yes/no questions and Python picks the route. The model answered the yes/no questions more reliably than it chose between five labels.
+- **Hybrid retrieval** ([ADR 0003](docs/adr/0003-hybrid-corrective-rag.md)). BM25 finds exact codes like `Touring-1000` that embeddings miss; reciprocal rank fusion merges the two rankings without comparing their scores.
+- **Corrective RAG** ([ADR 0003](docs/adr/0003-hybrid-corrective-rag.md)). Chunks are graded; if none are relevant, the query is rewritten once, then the agent says it doesn't know rather than guessing.
+- **The database is the security boundary** ([ADR 0004](docs/adr/0004-database-is-the-security-boundary.md)). The prompt rules and the AST guard are useful, but only the read-only login with column `DENY`s is guaranteed. In testing, the model ignored the prompt rule against selecting customer emails, and the database stopped it.
+- **Deterministic evals** ([ADR 0006](docs/adr/0006-deterministic-evals.md)). Expected facts, citations, routes and tool arguments are checked with plain code instead of an LLM judge: free, repeatable, and runnable offline.
+- **Database wins for facts, documents for policy** ([ADR 0005](docs/adr/0005-database-wins-for-facts.md)). Conflicts are reported, not hidden.
+- **Human approval for every side effect** ([ADR 0007](docs/adr/0007-human-approval-for-actions.md)). `interrupt()` plus a checkpointer, so approvals survive restarts.
 - **Local first.** Ollama for both models; any `init_chat_model` provider works by changing `.env`.
 
 ## Limitations and next steps
