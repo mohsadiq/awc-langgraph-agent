@@ -1,3 +1,4 @@
+import uuid
 from typing import TypedDict
 
 from langchain_core.language_models import BaseChatModel
@@ -38,6 +39,7 @@ ROUTE_TARGETS: dict[RouteName, list[str]] = {
 
 class AgentState(TypedDict, total=False):
     question: str
+    trace_id: str
     route: RouteName
     sql_question: str
     docs_query: str
@@ -47,6 +49,7 @@ class AgentState(TypedDict, total=False):
     blocked_rule: str
     grounded: bool
     redactions: int
+    action_count: int
 
 
 def build_agent_graph(
@@ -58,11 +61,18 @@ def build_agent_graph(
     checkpointer=None,
 ):
     def input_guard(state: AgentState) -> AgentState:
+        # A new ID per question; the checkpointer would otherwise carry the last one over.
+        trace_id = uuid.uuid4().hex[:12]
         result = check_input(state["question"])
         if result.blocked:
             log_block(state["question"], result.rule)
-            return {"route": "out_of_scope", "blocked_rule": result.rule, "answer": BLOCKED_REPLY}
-        return {"blocked_rule": ""}
+            return {
+                "trace_id": trace_id,
+                "route": "out_of_scope",
+                "blocked_rule": result.rule,
+                "answer": BLOCKED_REPLY,
+            }
+        return {"trace_id": trace_id, "blocked_rule": ""}
 
     def router(state: AgentState) -> AgentState:
         decision = route_question(state["question"], classifier)
@@ -79,7 +89,8 @@ def build_agent_graph(
         return {"rag": await rag_graph.ainvoke({"question": state["docs_query"]})}
 
     async def sql_agent(state: AgentState) -> AgentState:
-        return {"sql": await sql_graph.ainvoke({"question": state["sql_question"]})}
+        inputs = {"question": state["sql_question"], "trace_id": state["trace_id"]}
+        return {"sql": await sql_graph.ainvoke(inputs)}
 
     async def synthesize(state: AgentState) -> AgentState:
         answer = await synthesize_answer(state["question"], state.get("rag"), state.get("sql"), llm)
@@ -139,14 +150,14 @@ async def create_agent(session: ClientSession, settings: Settings | None = None,
     tools = {t.name: t for t in await load_mcp_tools(session)}
     glossary = (await load_mcp_resources(session, uris=["docs://glossary"]))[0].as_string()
 
-    async def run_sql(sql: str) -> str:
-        return tool_text(await tools["run_select"].ainvoke({"sql": sql}))
+    async def run_sql(sql: str, trace_id: str) -> str:
+        return tool_text(await tools["run_select"].ainvoke({"sql": sql, "trace_id": trace_id}))
 
     return build_agent_graph(
         classifier=build_classifier(llm),
         rag_graph=build_rag_graph(HybridRetriever(get_vector_store(s)), llm),
         sql_graph=build_sql_graph(run_sql, llm, glossary),
-        action_graph=build_action_graph(llm, ACTION_TOOLS),
+        action_graph=build_action_graph(llm, ACTION_TOOLS, max_actions=s.max_actions_per_thread),
         llm=llm,
         checkpointer=checkpointer,
     )

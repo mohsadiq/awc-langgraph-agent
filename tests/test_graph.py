@@ -45,7 +45,7 @@ def _run(signals: RouteSignals, sql_state: dict, llm_reply: str = "unused", ques
 
     async def fake_sql(inputs):
         calls.append(("sql", inputs["question"]))
-        return sql_state
+        return {**sql_state, "trace_id": inputs["trace_id"]}
 
     graph = build_agent_graph(
         classifier=RunnableLambda(lambda _: signals),
@@ -113,3 +113,10 @@ def test_output_guard_flags_uncited_answer_and_redacts_pii(guard_log):
     assert "jane@shop.com" not in state["answer"]
     assert state["answer"].endswith(UNVERIFIED_NOTE)
     assert "jane@shop.com" not in guard_log.read_text()
+
+
+def test_sql_subgraph_receives_the_run_trace_id():
+    state, _ = _run(_signals(needs_database=True), SQL_OK, "$3,578 [DB]")
+
+    assert len(state["trace_id"]) == 12
+    assert state["sql"]["trace_id"] == state["trace_id"]

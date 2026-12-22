@@ -65,7 +65,7 @@ async def _chat(thread_id: str) -> None:
                     break
                 state = await agent.ainvoke({"question": question}, config)
             if await _pending_proposal(agent, config) is None:
-                print(f"[route: {state['route']}]\n{state['answer']}")
+                print(f"[route: {state['route']} | trace: {state['trace_id']}]\n{state['answer']}")
 
 
 def cmd_chat(args: argparse.Namespace) -> None:
@@ -94,8 +94,9 @@ async def _sql(question: str) -> None:
         tools = {t.name: t for t in await load_mcp_tools(session)}
         glossary = (await load_mcp_resources(session, uris=["docs://glossary"]))[0].as_string()
 
-        async def run_sql(sql: str) -> str:
-            return tool_text(await tools["run_select"].ainvoke({"sql": sql}))
+        async def run_sql(sql: str, trace_id: str) -> str:
+            args = {"sql": sql, "trace_id": trace_id}
+            return tool_text(await tools["run_select"].ainvoke(args))
 
         graph = build_sql_graph(run_sql, get_chat_model(settings), glossary)
         state = await graph.ainvoke({"question": question})

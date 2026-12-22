@@ -10,16 +10,18 @@ GOOD_SQL = "SELECT TOP 5 Name FROM SalesLT.Product"
 
 class FakeRunSql:
     def __init__(self, outputs: list[str]):
-        self.outputs, self.calls = outputs, []
+        self.outputs, self.calls, self.trace_ids = outputs, [], []
 
-    async def __call__(self, sql: str) -> str:
+    async def __call__(self, sql: str, trace_id: str) -> str:
         self.calls.append(sql)
+        self.trace_ids.append(trace_id)
         return self.outputs[len(self.calls) - 1]
 
 
 def _run(run_sql: FakeRunSql, responses: list[str]) -> dict:
     graph = build_sql_graph(run_sql, FakeListChatModel(responses=responses), glossary="")
-    return asyncio.run(graph.ainvoke({"question": "top 5 products by price"}))
+    inputs = {"question": "top 5 products by price", "trace_id": "run-42"}
+    return asyncio.run(graph.ainvoke(inputs))
 
 
 def test_extract_sql_strips_code_fences():
@@ -57,3 +59,11 @@ def test_permission_denied_is_not_retried():
 
     assert len(run_sql.calls) == 1
     assert state["error"] == denied
+
+
+def test_trace_id_is_sent_with_every_attempt():
+    run_sql = FakeRunSql(["ERROR: Invalid column name 'Nme'", "Name\nRoad-150 Red"])
+
+    _run(run_sql, [BAD_SQL, GOOD_SQL])
+
+    assert run_sql.trace_ids == ["run-42", "run-42"]

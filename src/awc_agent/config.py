@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     actions_log: Path = Path("actions.jsonl")
     checkpoint_db: Path = Path("checkpoints.db")
     guard_log: Path = Path("guard.jsonl")
+    max_actions_per_thread: int = 3
 
 
 @lru_cache

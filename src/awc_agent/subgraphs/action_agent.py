@@ -7,8 +7,14 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 from pydantic import ValidationError
 
+from awc_agent.guardrails.input_guard import log_block
+
 CANCELLED = "Okay, I've cancelled that request. Nothing was changed."
 NEED_DETAILS = "Could you give me a few more details so I can do that?"
+LIMIT_REACHED = (
+    "I've reached the limit of actions I can take in one conversation. "
+    "Please contact customer service at help@awc.example.com for further requests."
+)
 
 PLANNER_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -29,13 +35,20 @@ class ActionState(TypedDict, total=False):
     question: str
     proposal: dict[str, Any] | None
     answer: str
+    action_count: int
 
 
-def build_action_graph(llm: BaseChatModel, tools: list[BaseTool], checkpointer=None):
+def build_action_graph(
+    llm: BaseChatModel, tools: list[BaseTool], checkpointer=None, max_actions: int = 3
+):
     tools_by_name = {t.name: t for t in tools}
     planner = PLANNER_PROMPT | llm.bind_tools(tools)
 
     async def plan(state: ActionState) -> ActionState:
+        # Checked before the LLM call, so a reviewer is never asked to approve a refused action.
+        if state.get("action_count", 0) >= max_actions:
+            log_block(state["question"], "action_limit")
+            return {"proposal": None, "answer": LIMIT_REACHED}
         msg = await planner.ainvoke({"question": state["question"]})
         calls = [c for c in msg.tool_calls if c["name"] in tools_by_name]
         if not calls:
@@ -56,7 +69,7 @@ def build_action_graph(llm: BaseChatModel, tools: list[BaseTool], checkpointer=N
             result = await tools_by_name[proposal["name"]].ainvoke(proposal["args"])
         except ValidationError as e:
             return {"answer": f"Sorry, I couldn't do that: {e.errors()[0]['msg']}."}
-        return {"answer": result}
+        return {"answer": result, "action_count": state.get("action_count", 0) + 1}
 
     def has_proposal(state: ActionState) -> bool:
         return state.get("proposal") is not None
