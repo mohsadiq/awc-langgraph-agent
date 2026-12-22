@@ -45,14 +45,15 @@ def build_action_graph(
     planner = PLANNER_PROMPT | llm.bind_tools(tools)
 
     async def plan(state: ActionState) -> ActionState:
-        # Checked before the LLM call, so a reviewer is never asked to approve a refused action.
-        if state.get("action_count", 0) >= max_actions:
-            log_block(state["question"], "action_limit")
-            return {"proposal": None, "answer": LIMIT_REACHED}
         msg = await planner.ainvoke({"question": state["question"]})
         calls = [c for c in msg.tool_calls if c["name"] in tools_by_name]
         if not calls:
             return {"proposal": None, "answer": msg.content or NEED_DETAILS}
+        # Checked only for real tool calls, so a misrouted question still gets an answer,
+        # and before approval, so a reviewer is never asked to approve a refused action.
+        if state.get("action_count", 0) >= max_actions:
+            log_block(state["question"], "action_limit")
+            return {"proposal": None, "answer": LIMIT_REACHED}
         return {"proposal": {"name": calls[0]["name"], "args": calls[0]["args"]}}
 
     def approve(state: ActionState) -> ActionState:

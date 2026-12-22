@@ -80,9 +80,9 @@ def test_action_limit_is_enforced_per_thread(tmp_path, monkeypatch):
     proposal = AIMessage(
         content="", tool_calls=[{"name": "refund", "args": {"order_id": "SO1"}, "id": "1"}]
     )
-    # Only one planner reply: a second planner call would raise, proving the limit is checked first.
+    how_to = AIMessage(content="You can delete your account in Settings.")
     graph = build_action_graph(
-        FakeToolModel(messages=iter([proposal])),
+        FakeToolModel(messages=iter([proposal, proposal, how_to])),
         [refund],
         checkpointer=InMemorySaver(),
         max_actions=1,
@@ -91,12 +91,16 @@ def test_action_limit_is_enforced_per_thread(tmp_path, monkeypatch):
     async def go():
         await graph.ainvoke({"question": "refund SO1"}, CONFIG)
         await graph.ainvoke(Command(resume={"type": "approve"}), CONFIG)
-        return await graph.ainvoke({"question": "refund SO2"}, CONFIG)
+        second = await graph.ainvoke({"question": "refund SO2"}, CONFIG)
+        third = await graph.ainvoke({"question": "How do I delete my account?"}, CONFIG)
+        return second, third
 
-    second = asyncio.run(go())
+    second, third = asyncio.run(go())
 
     get_settings.cache_clear()
     assert "__interrupt__" not in second
     assert second["answer"] == LIMIT_REACHED
     assert executed == ["SO1"]
     assert '"rule": "action_limit"' in log.read_text()
+    # A misrouted question with no tool call still gets a real answer after the limit.
+    assert third["answer"] == "You can delete your account in Settings."
