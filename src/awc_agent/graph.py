@@ -19,7 +19,12 @@ from awc_agent.rag.index import get_vector_store
 from awc_agent.rag.retriever import HybridRetriever
 from awc_agent.subgraphs.action_agent import build_action_graph
 from awc_agent.subgraphs.rag_agent import RagState, build_rag_graph
-from awc_agent.subgraphs.sql_agent import SqlState, build_sql_graph
+from awc_agent.subgraphs.sql_agent import (
+    CATEGORY_SQL,
+    SqlState,
+    build_sql_graph,
+    category_notes,
+)
 from awc_agent.tools.actions import ACTION_TOOLS
 from awc_agent.tools.mcp_client import tool_text
 
@@ -152,6 +157,11 @@ async def create_agent(session: ClientSession, settings: Settings | None = None,
 
     async def run_sql(sql: str, trace_id: str) -> str:
         return tool_text(await tools["run_select"].ainvoke({"sql": sql, "trace_id": trace_id}))
+
+    # Real category names, read once at startup, so the model never has to guess them.
+    notes = category_notes(await run_sql(CATEGORY_SQL, "startup"))
+    if notes:
+        glossary = f"{glossary}\n\n{notes}"
 
     return build_agent_graph(
         classifier=build_classifier(llm),

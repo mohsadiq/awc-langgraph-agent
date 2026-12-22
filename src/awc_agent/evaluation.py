@@ -215,3 +215,56 @@ def write_report(results: list[CaseResult], out_dir: Path, model: str, run_id: s
     md = out_dir / f"{name}.md"
     md.write_text(render_markdown(summary, results, meta))
     return md
+
+
+def _pct(passed: int, total: int) -> float | None:
+    return passed / total if total else None
+
+
+def _delta_row(name: str, before: dict | None, after: dict | None) -> str:
+    cells = [_rate(d["passed"], d["total"]) if d else "-" for d in (before, after)]
+    rates = [_pct(d["passed"], d["total"]) if d else None for d in (before, after)]
+    delta = "-" if None in rates else f"{(rates[1] - rates[0]) * 100:+.0f} pp"
+    return f"| {name} | {cells[0]} | {cells[1]} | {delta} |"
+
+
+def compare_reports(before: dict, after: dict) -> str:
+    """Markdown diff of two eval reports (the JSON written by write_report)."""
+    sb, sa = before["summary"], after["summary"]
+    rb = {r["id"]: r for r in before["results"]}
+    ra = {r["id"]: r for r in after["results"]}
+    shared = [i for i in ra if i in rb]
+    fixed = [i for i in shared if not rb[i]["passed"] and ra[i]["passed"]]
+    broken = [i for i in shared if rb[i]["passed"] and not ra[i]["passed"]]
+
+    lines = [
+        f"# Eval comparison: {before['meta']['run_id']} vs {after['meta']['run_id']}",
+        "",
+        f"- Before: `{before['meta']['model']}` ({before['meta']['run_id']})",
+        f"- After: `{after['meta']['model']}` ({after['meta']['run_id']})",
+        f"- Cases in both runs: {len(shared)}",
+        "",
+        "| Metric | Before | After | Change |",
+        "|---|---|---|---|",
+        _delta_row("**Overall**", sb, sa),
+        *(
+            _delta_row(k, sb["by_check"].get(k), sa["by_check"].get(k))
+            for k in dict.fromkeys([*sb["by_check"], *sa["by_check"]])
+        ),
+        *(
+            _delta_row(f"bucket: {k}", sb["by_bucket"].get(k), sa["by_bucket"].get(k))
+            for k in dict.fromkeys([*sb["by_bucket"], *sa["by_bucket"]])
+        ),
+        "",
+        f"Latency mean {sb['latency_s']['mean']} s -> {sa['latency_s']['mean']} s, "
+        f"p95 {sb['latency_s']['p95']} s -> {sa['latency_s']['p95']} s",
+        "",
+        f"## Fixed ({len(fixed)})",
+        "",
+        *([f"- `{i}` {ra[i]['question']}" for i in fixed] or ["None."]),
+        "",
+        f"## Regressed ({len(broken)})",
+        "",
+        *([f"- `{i}` {ra[i]['question']}" for i in broken] or ["None."]),
+    ]
+    return "\n".join(lines) + "\n"

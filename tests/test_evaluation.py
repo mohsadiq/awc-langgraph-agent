@@ -2,7 +2,14 @@ import asyncio
 
 from langgraph.types import Command, Interrupt
 
-from awc_agent.evaluation import CaseResult, run_case, score_case, summarize, write_report
+from awc_agent.evaluation import (
+    CaseResult,
+    compare_reports,
+    run_case,
+    score_case,
+    summarize,
+    write_report,
+)
 from awc_agent.nodes.synthesizer import SQL_DENIED
 
 HYBRID = {
@@ -105,3 +112,26 @@ def test_report_keeps_dotted_model_name(tmp_path):
     assert (tmp_path / "20261222-000000-qwen2.5_14b.json").exists()
     assert summarize(results)["by_check"]["route"] == {"passed": 1, "total": 2}
     assert "### b: q" in report.read_text()
+
+
+def _report(run_id: str, outcomes: dict[str, bool]) -> dict:
+    results = [
+        CaseResult(i, "sql", f"question {i}", "sql", "", {"facts": ok}, 1.0)
+        for i, ok in outcomes.items()
+    ]
+    return {
+        "meta": {"run_id": run_id, "model": "m"},
+        "summary": summarize(results),
+        "results": [r.__dict__ for r in results],
+    }
+
+
+def test_compare_lists_fixed_and_regressed_cases():
+    before = _report("r1", {"a": False, "b": True, "c": False})
+    after = _report("r2", {"a": True, "b": False, "c": True})
+
+    text = compare_reports(before, after)
+
+    assert "| **Overall** | 1/3 (33%) | 2/3 (67%) | +33 pp |" in text
+    assert "## Fixed (2)" in text and "`a` question a" in text
+    assert "## Regressed (1)" in text and "`b` question b" in text

@@ -13,7 +13,13 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
 from awc_agent.config import get_settings
-from awc_agent.evaluation import load_cases, run_case, summarize, write_report
+from awc_agent.evaluation import (
+    compare_reports,
+    load_cases,
+    run_case,
+    summarize,
+    write_report,
+)
 from awc_agent.graph import create_agent
 from awc_agent.models import get_chat_model
 from awc_agent.nodes.router import build_classifier, route_question
@@ -109,6 +115,22 @@ async def _eval(args: argparse.Namespace) -> None:
 
 def cmd_eval(args: argparse.Namespace) -> None:
     asyncio.run(_eval(args))
+
+
+def cmd_eval_compare(args: argparse.Namespace) -> None:
+    out = Path(args.out)
+    paths = [Path(p) for p in (args.before, args.after) if p]
+    if not paths:
+        paths = sorted(out.glob("[0-9]*.json"))[-2:]
+    if len(paths) != 2:
+        raise SystemExit(f"Need two reports to compare; found {len(paths)} in {out}")
+
+    before, after = (json.loads(p.read_text()) for p in paths)
+    report = compare_reports(before, after)
+    target = out / f"compare-{paths[0].stem}-vs-{paths[1].stem}.md"
+    target.write_text(report)
+    print(report)
+    print(f"Saved: {target}")
 
 
 def cmd_route_eval(args: argparse.Namespace) -> None:
@@ -227,6 +249,12 @@ def main() -> None:
     eval_.add_argument("--bucket", action="append", help="Only this bucket (repeatable)")
     eval_.add_argument("--limit", type=int, help="Only the first N cases")
     eval_.set_defaults(func=cmd_eval)
+
+    compare = sub.add_parser("eval-compare", help="Compare two eval reports (default: latest two)")
+    compare.add_argument("before", nargs="?", help="Earlier report .json")
+    compare.add_argument("after", nargs="?", help="Later report .json")
+    compare.add_argument("--out", default="evals/reports")
+    compare.set_defaults(func=cmd_eval_compare)
 
     route_eval = sub.add_parser("route-eval", help="Measure router accuracy on a labelled set")
     route_eval.add_argument("--file", default="evals/routing.jsonl")
