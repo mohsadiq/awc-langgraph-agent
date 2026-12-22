@@ -6,6 +6,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langgraph.graph import END, START, StateGraph
 
+from awc_agent.guardrails.input_guard import contains_injection, log_block
 from awc_agent.rag.answer import NOT_FOUND_REPLY, Answer, generate_answer
 
 GRADE_PROMPT = ChatPromptTemplate.from_messages(
@@ -49,7 +50,13 @@ def build_rag_graph(retriever: Retriever, llm: BaseChatModel, max_rewrites: int 
 
     def retrieve(state: RagState) -> RagState:
         query = state.get("query") or state["question"]
-        return {"query": query, "docs": retriever.invoke(query)}
+        safe = []
+        for doc in retriever.invoke(query):
+            if contains_injection(doc.page_content):
+                log_block(f"{doc.id}: {doc.page_content}", "doc_injection")
+            else:
+                safe.append(doc)
+        return {"query": query, "docs": safe}
 
     def grade(state: RagState) -> RagState:
         relevant = [

@@ -25,7 +25,7 @@ htmlcov/
 chroma_db/
 *.sqlite
 *.sqlite3
-checkpoints.db
+checkpoints.db*
 
 # Eval outputs
 evals/reports/
@@ -39,3 +39,4 @@ evals/reports/
 .vscode/PLAN.md
 
 actions.jsonl
+guard.jsonl

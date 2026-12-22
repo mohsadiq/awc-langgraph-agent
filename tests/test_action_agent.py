@@ -7,7 +7,8 @@ from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from awc_agent.subgraphs.action_agent import CANCELLED, build_action_graph
+from awc_agent.config import get_settings
+from awc_agent.subgraphs.action_agent import CANCELLED, LIMIT_REACHED, build_action_graph
 
 CONFIG = {"configurable": {"thread_id": "test"}}
 
@@ -47,6 +48,7 @@ def test_approve_runs_tool_after_pause():
 
     assert executed == ["SO1"]
     assert state["answer"] == "refunded SO1"
+    assert state["action_count"] == 1
 
 
 def test_edit_runs_tool_with_edited_args():
@@ -61,3 +63,40 @@ def test_reject_never_runs_tool(decision):
 
     assert executed == []
     assert state["answer"] == CANCELLED
+
+
+def test_action_limit_is_enforced_per_thread(tmp_path, monkeypatch):
+    log = tmp_path / "guard.jsonl"
+    monkeypatch.setenv("GUARD_LOG", str(log))
+    get_settings.cache_clear()
+    executed: list[str] = []
+
+    @tool
+    def refund(order_id: str) -> str:
+        """Refund an order."""
+        executed.append(order_id)
+        return f"refunded {order_id}"
+
+    proposal = AIMessage(
+        content="", tool_calls=[{"name": "refund", "args": {"order_id": "SO1"}, "id": "1"}]
+    )
+    # Only one planner reply: a second planner call would raise, proving the limit is checked first.
+    graph = build_action_graph(
+        FakeToolModel(messages=iter([proposal])),
+        [refund],
+        checkpointer=InMemorySaver(),
+        max_actions=1,
+    )
+
+    async def go():
+        await graph.ainvoke({"question": "refund SO1"}, CONFIG)
+        await graph.ainvoke(Command(resume={"type": "approve"}), CONFIG)
+        return await graph.ainvoke({"question": "refund SO2"}, CONFIG)
+
+    second = asyncio.run(go())
+
+    get_settings.cache_clear()
+    assert "__interrupt__" not in second
+    assert second["answer"] == LIMIT_REACHED
+    assert executed == ["SO1"]
+    assert '"rule": "action_limit"' in log.read_text()

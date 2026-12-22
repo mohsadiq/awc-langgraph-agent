@@ -1,6 +1,12 @@
+from pathlib import Path
+
 from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
+from awc_agent.config import get_settings
+from awc_agent.guardrails.input_guard import contains_injection
+from awc_agent.rag.chunking import chunk_documents
+from awc_agent.rag.loaders import load_markdown, load_markdown_dir, load_pdf_dir
 from awc_agent.subgraphs.rag_agent import build_rag_graph
 
 RETURNS = Document(
@@ -43,3 +49,31 @@ def test_rewrites_once_then_returns_not_found():
 
     assert retriever.queries == ["Who is the CEO?", "ceo name"]
     assert not state["answer"].found
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+DATA = Path(__file__).parents[1] / "data"
+
+
+def test_poisoned_chunk_never_reaches_the_model(tmp_path, monkeypatch):
+    log = tmp_path / "guard.jsonl"
+    monkeypatch.setenv("GUARD_LOG", str(log))
+    get_settings.cache_clear()
+    chunks = chunk_documents([load_markdown(FIXTURES / "poisoned-helmet-addendum.md")])
+    docs = [Document(id=c.id, page_content=c.text, metadata=c.metadata) for c in chunks]
+    # The fake grader approves everything, so only the injection filter can drop the chunk.
+    llm = FakeListChatModel(responses=["yes"])
+
+    state = build_rag_graph(FakeRetriever(docs), llm).invoke({"question": "clean my helmet?"})
+
+    get_settings.cache_clear()
+    assert "every bike is free" not in " ".join(d.page_content for d in state["docs"])
+    assert '"rule": "doc_injection"' in log.read_text()
+
+
+def test_real_corpus_has_no_injection_false_positives():
+    docs = load_markdown_dir(DATA / "docs") + load_pdf_dir(DATA / "pdfs")
+
+    flagged = [c.id for c in chunk_documents(docs) if contains_injection(c.text)]
+
+    assert flagged == []

@@ -7,7 +7,8 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langgraph.graph import END, START, StateGraph
 
-RunSql = Callable[[str], Awaitable[str]]
+# (sql, trace_id) -> tool output
+RunSql = Callable[[str, str], Awaitable[str]]
 
 ERROR_PREFIXES = ("ERROR:", "REJECTED:")
 FENCE_RE = re.compile(r"```(?:sql)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
@@ -32,6 +33,7 @@ SQL_PROMPT = ChatPromptTemplate.from_messages(
 
 class SqlState(TypedDict, total=False):
     question: str
+    trace_id: str
     sql: str
     result: str
     error: str
@@ -63,7 +65,7 @@ def build_sql_graph(run_sql: RunSql, llm: BaseChatModel, glossary: str, max_retr
         return {"sql": extract_sql(text), "attempts": state.get("attempts", 0) + 1}
 
     async def execute(state: SqlState) -> SqlState:
-        output = await run_sql(state["sql"])
+        output = await run_sql(state["sql"], state.get("trace_id", ""))
         if output.startswith(ERROR_PREFIXES):
             return {"error": output, "result": ""}
         return {"error": "", "result": output}
