@@ -37,3 +37,5 @@ evals/reports/
 .DS_Store
 .idea/
 .vscode/PLAN.md
+
+actions.jsonl

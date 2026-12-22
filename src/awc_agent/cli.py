@@ -1,10 +1,13 @@
 import argparse
 import asyncio
 import json
+import uuid
 from pathlib import Path
 
 from langchain_mcp_adapters.resources import load_mcp_resources
 from langchain_mcp_adapters.tools import load_mcp_tools
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.types import Command
 
 from awc_agent.config import get_settings
 from awc_agent.graph import create_agent
@@ -21,20 +24,52 @@ TOP_PRODUCTS_SQL = "SELECT TOP 3 Name, ListPrice FROM SalesLT.Product ORDER BY L
 DELETE_SQL = "DELETE FROM SalesLT.Product"
 
 
-async def _chat() -> None:
-    async with get_mcp_client().session("sqlguard") as session:
-        agent = await create_agent(session)
-        print("Ask about AWC products, orders or policies. Empty line to quit.")
+async def _pending_proposal(agent, config) -> dict | None:
+    snapshot = await agent.aget_state(config, subgraphs=True)
+    for task in snapshot.tasks:
+        for intr in task.interrupts:
+            return intr.value["proposal"]
+    return None
+
+
+async def _ask_approval(proposal: dict) -> dict:
+    print(f"\nAPPROVAL NEEDED: {proposal['name']}({json.dumps(proposal['args'])})")
+    choice = (await asyncio.to_thread(input, "approve / edit / reject? ")).strip().lower()
+    if choice.startswith("a"):
+        return {"type": "approve"}
+    if choice.startswith("e"):
+        raw = await asyncio.to_thread(input, "new args as JSON: ")
+        try:
+            return {"type": "edit", "args": json.loads(raw)}
+        except json.JSONDecodeError:
+            print("Invalid JSON, rejecting.")
+    return {"type": "reject"}
+
+
+async def _chat(thread_id: str) -> None:
+    settings = get_settings()
+    config = {"configurable": {"thread_id": thread_id}}
+    async with (
+        AsyncSqliteSaver.from_conn_string(str(settings.checkpoint_db)) as saver,
+        get_mcp_client(settings).session("sqlguard") as session,
+    ):
+        agent = await create_agent(session, settings, checkpointer=saver)
+        print(f"Thread {thread_id}. Empty line to quit.")
         while True:
-            question = (await asyncio.to_thread(input, "\nyou> ")).strip()
-            if not question:
-                break
-            state = await agent.ainvoke({"question": question})
-            print(f"[route: {state['route']}]\n{state['answer']}")
+            proposal = await _pending_proposal(agent, config)
+            if proposal:
+                state = await agent.ainvoke(Command(resume=await _ask_approval(proposal)), config)
+            else:
+                question = (await asyncio.to_thread(input, "\nyou> ")).strip()
+                if not question:
+                    break
+                state = await agent.ainvoke({"question": question}, config)
+            if await _pending_proposal(agent, config) is None:
+                print(f"[route: {state['route']}]\n{state['answer']}")
 
 
 def cmd_chat(args: argparse.Namespace) -> None:
-    asyncio.run(_chat())
+    asyncio.run(_chat(args.thread or uuid.uuid4().hex[:8]))
 
 
 def cmd_route_eval(args: argparse.Namespace) -> None:
@@ -151,6 +186,7 @@ def main() -> None:
     route_eval.set_defaults(func=cmd_route_eval)
 
     chat = sub.add_parser("chat", help="Chat with the full agent")
+    chat.add_argument("--thread", help="Resume an existing conversation thread")
     chat.set_defaults(func=cmd_chat)
 
     args = parser.parse_args()

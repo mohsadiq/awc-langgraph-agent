@@ -13,12 +13,13 @@ from awc_agent.nodes.router import RouteName, build_classifier, route_question
 from awc_agent.nodes.synthesizer import synthesize_answer
 from awc_agent.rag.index import get_vector_store
 from awc_agent.rag.retriever import HybridRetriever
+from awc_agent.subgraphs.action_agent import build_action_graph
 from awc_agent.subgraphs.rag_agent import RagState, build_rag_graph
 from awc_agent.subgraphs.sql_agent import SqlState, build_sql_graph
+from awc_agent.tools.actions import ACTION_TOOLS
 from awc_agent.tools.mcp_client import tool_text
 
 REFUSAL = "Sorry, I can only help with Adventure Works Cycles products, orders and policies."
-ACTION_PENDING = "I can't perform actions yet. This is coming soon."
 
 ROUTE_TARGETS: dict[RouteName, list[str]] = {
     "docs": ["rag_agent"],
@@ -40,7 +41,12 @@ class AgentState(TypedDict, total=False):
 
 
 def build_agent_graph(
-    classifier: Runnable, rag_graph: Runnable, sql_graph: Runnable, llm: BaseChatModel
+    classifier: Runnable,
+    rag_graph: Runnable,
+    sql_graph: Runnable,
+    action_graph: Runnable,
+    llm: BaseChatModel,
+    checkpointer=None,
 ):
     def router(state: AgentState) -> AgentState:
         decision = route_question(state["question"], classifier)
@@ -49,6 +55,8 @@ def build_agent_graph(
             "route": decision.route,
             "sql_question": (s and s.sql_question) or state["question"],
             "docs_query": (s and s.docs_query) or state["question"],
+            "rag": None,
+            "sql": None,
         }
 
     async def rag_agent(state: AgentState) -> AgentState:
@@ -61,9 +69,6 @@ def build_agent_graph(
         answer = await synthesize_answer(state["question"], state.get("rag"), state.get("sql"), llm)
         return {"answer": answer}
 
-    def action(state: AgentState) -> AgentState:
-        return {"answer": ACTION_PENDING}
-
     def refuse(state: AgentState) -> AgentState:
         return {"answer": REFUSAL}
 
@@ -72,7 +77,7 @@ def build_agent_graph(
     graph.add_node("rag_agent", rag_agent)
     graph.add_node("sql_agent", sql_agent)
     graph.add_node("synthesize", synthesize)
-    graph.add_node("action", action)
+    graph.add_node("action", action_graph)
     graph.add_node("refuse", refuse)
 
     graph.add_edge(START, "router")
@@ -86,10 +91,10 @@ def build_agent_graph(
     graph.add_edge("synthesize", END)
     graph.add_edge("action", END)
     graph.add_edge("refuse", END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
 
-async def create_agent(session: ClientSession, settings: Settings | None = None):
+async def create_agent(session: ClientSession, settings: Settings | None = None, checkpointer=None):
     s = settings or get_settings()
     llm = get_chat_model(s)
     tools = {t.name: t for t in await load_mcp_tools(session)}
@@ -102,5 +107,7 @@ async def create_agent(session: ClientSession, settings: Settings | None = None)
         classifier=build_classifier(llm),
         rag_graph=build_rag_graph(HybridRetriever(get_vector_store(s)), llm),
         sql_graph=build_sql_graph(run_sql, llm, glossary),
+        action_graph=build_action_graph(llm, ACTION_TOOLS),
         llm=llm,
+        checkpointer=checkpointer,
     )
