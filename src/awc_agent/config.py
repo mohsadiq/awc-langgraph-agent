@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     llm_model: str = "llama3.1:8b"
 
     sqlguard_dir: Path = Path("../sqlguard-mcp")
+    # Installed sqlguard-mcp command (Docker). Empty: run it from sqlguard_dir with uv.
+    sqlguard_command: str = ""
 
     actions_log: Path = Path("actions.jsonl")
     checkpoint_db: Path = Path("checkpoints.db")
