@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     chroma_collection: str = "awc_docs"
 
     llm_provider: str = "ollama"
-    llm_model: str = "llama3.1:8b"
+    llm_model: str = "qwen2.5:14b"
 
     sqlguard_dir: Path = Path("../sqlguard-mcp")
     # Installed sqlguard-mcp command (Docker). Empty: run it from sqlguard_dir with uv.
