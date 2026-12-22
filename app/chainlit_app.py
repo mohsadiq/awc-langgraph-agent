@@ -8,9 +8,10 @@ from langgraph.types import Command
 
 from awc_agent.config import get_settings
 from awc_agent.observability import configure_tracing, new_trace_id, run_config
-from awc_agent.ui import AgentService, footer, format_proposal, parse_edit
+from awc_agent.ui import AgentService, explain, footer, format_proposal, parse_edit
 
 APPROVAL_TIMEOUT_S = 600
+EXPLAIN_LINK = "How I answered"
 
 settings = get_settings()
 configure_tracing(settings)
@@ -74,7 +75,7 @@ async def on_message(message: cl.Message) -> None:
     trace_id = new_trace_id()
     config = run_config(thread_id, trace_id, ["ui"])
 
-    async with cl.Step(name="Thinking", type="run") as step:
+    async with cl.Step(name="AWC agent", type="run") as step:
         state = await service.agent.ainvoke(
             {"question": message.content, "trace_id": trace_id}, config
         )
@@ -85,4 +86,9 @@ async def on_message(message: cl.Message) -> None:
         resume = run_config(thread_id, trace_id, ["ui", "resume"])
         state = await service.agent.ainvoke(Command(resume=decision), resume)
 
-    await cl.Message(f"{state['answer']}\n\n---\n{footer(state)}").send()
+    # The element name must appear in the message text; Chainlit turns it into a link
+    # that opens the explanation in the side panel.
+    details = cl.Text(name=EXPLAIN_LINK, content=explain(state), display="side")
+    await cl.Message(
+        f"{state['answer']}\n\n---\n{footer(state)} · {EXPLAIN_LINK}", elements=[details]
+    ).send()

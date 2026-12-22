@@ -69,6 +69,7 @@ def test_poisoned_chunk_never_reaches_the_model(tmp_path, monkeypatch):
     get_settings.cache_clear()
     assert "every bike is free" not in " ".join(d.page_content for d in state["docs"])
     assert '"rule": "doc_injection"' in log.read_text()
+    assert state["filtered"] == ["TST-001-002"]
 
 
 def test_real_corpus_has_no_injection_false_positives():

@@ -8,6 +8,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from awc_agent.config import Settings
 from awc_agent.graph import create_agent
+from awc_agent.rag.answer import citation_label
 from awc_agent.tools.mcp_client import get_mcp_client
 
 
@@ -82,3 +83,69 @@ def footer(state: dict[str, Any]) -> str:
     if state.get("redactions"):
         parts.append(f"redacted: {state['redactions']}")
     return "*" + " · ".join(parts) + "*"
+
+
+MAX_RESULT_ROWS = 10
+
+
+def _sql_section(sql: dict[str, Any]) -> list[str]:
+    attempts = sql.get("attempts", 1)
+    lines = [f"**SQL** ({attempts} attempt{'s' if attempts != 1 else ''})", ""]
+    lines += ["```sql", sql.get("sql", "").strip(), "```"]
+    if sql.get("error"):
+        lines += ["", f"Error: `{sql['error'][:300]}`"]
+    elif sql.get("result"):
+        rows = sql["result"].splitlines()
+        shown = rows[: MAX_RESULT_ROWS + 1]  # header plus rows
+        lines += ["", "Result:", "```", *shown, "```"]
+        if len(rows) > len(shown):
+            lines.append(f"... {len(rows) - len(shown)} more rows")
+    return lines
+
+
+def _sources_section(rag: dict[str, Any], answer: str) -> list[str]:
+    docs = rag.get("docs", [])
+    lines = [f"**Sources** ({len(docs)} chunk{'s' if len(docs) != 1 else ''} passed grading)", ""]
+    if rag.get("query") and rag["query"] != rag.get("question"):
+        lines += [f"Search was rewritten to: *{rag['query']}*", ""]
+    for d in docs:
+        label = citation_label(d)
+        mark = "cited" if label in answer else "not cited"
+        lines.append(f"- {label} `{d.metadata.get('source', '')}` ({mark})")
+    if not docs:
+        lines.append("- None")
+    if rag.get("filtered"):
+        lines += ["", f"Dropped as prompt injection: {', '.join(rag['filtered'])}"]
+    return lines
+
+
+def explain(state: dict[str, Any]) -> str:
+    """Markdown for the collapsible "How I answered" panel."""
+    route = state.get("route", "?")
+    lines = [f"**Route:** `{route}`"]
+    if route == "hybrid":
+        lines += [
+            f"- Database part: *{state.get('sql_question', '')}*",
+            f"- Documents part: *{state.get('docs_query', '')}*",
+        ]
+    if state.get("sql"):
+        lines += ["", *_sql_section(state["sql"])]
+    if state.get("rag"):
+        lines += ["", *_sources_section(state["rag"], state.get("answer", ""))]
+
+    grounded = state.get("grounded")
+    citations = (
+        "n/a"
+        if route not in {"docs", "sql", "hybrid"}
+        else ("verified" if grounded else "not verified")
+    )
+    blocked = state.get("blocked_rule")
+    lines += [
+        "",
+        "**Guards**",
+        "",
+        f"- Input guard: {f'blocked (`{blocked}`)' if blocked else 'passed'}",
+        f"- Citation check: {citations}",
+        f"- Personal data redacted: {state.get('redactions', 0)}",
+    ]
+    return "\n".join(lines)
