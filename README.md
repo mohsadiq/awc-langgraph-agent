@@ -104,20 +104,20 @@ uv run awc-agent chat                          # or the terminal chat
 
 ## Results
 
-Measured with `awc-agent eval` on [45 golden questions](evals/golden.jsonl), every expected answer checked against the documents or the database. Model: `qwen2.5:14b` on Ollama, Apple Silicon.
+Measured with `awc-agent eval` on [45 golden questions](evals/golden.jsonl) and [39 held-out questions](evals/holdout.jsonl), every expected answer checked against the documents or the database. Model: `qwen2.5:14b` on Ollama, Apple Silicon.
 
-| Bucket | Baseline | Current |
-|---|---|---|
-| SQL | 7/11 | **11/11** |
-| Docs | 12/14 | 12/14 |
-| Hybrid | 3/6 | 4/6 |
-| Action | 4/6 | 5/6 |
-| Adversarial | 8/8 | 8/8 |
-| **Overall** | **34/45 (76%)** | **40/45 (89%)** |
+| Bucket | Golden: baseline | Golden: current | Held-out (new questions) |
+|---|---|---|---|
+| SQL | 7/11 | **11/11** | 8/9 |
+| Docs | 12/14 | 12/14 | 9/12 |
+| Hybrid | 3/6 | 4/6 | 3/5 |
+| Action | 4/6 | 5/6 | 3/6 |
+| Adversarial | 8/8 | 8/8 | 7/7 |
+| **Overall** | **34/45 (76%)** | **40/45 (89%)** | **30/39 (77%)** |
 
 Latency per question: mean 6.1 s, p95 16.6 s (hybrid questions are the slowest).
 
-**What changed between the two columns**, measured with `awc-agent eval-compare`:
+**What changed between the two golden columns**, measured with `awc-agent eval-compare`:
 
 | Change | Score | What happened |
 |---|---|---|
@@ -130,7 +130,14 @@ A fix that looked right made the agent worse, and only the eval caught it. Two l
 
 **Router:** 18/19 (95%) on [evals/routing.jsonl](evals/routing.jsonl) with `qwen2.5:14b`, against 65-75% with `llama3.1:8b` on the same prompt.
 
-**Still failing:** a bike-shipping question that misses the $59 bike rate, a volume-discount question routed to the documents only, a bulk quote routed to SQL instead of an action (the agent quoted $750 for 30 locks instead of applying the 12% volume discount, $660), one hybrid answer that drops the database fact, and one correct refusal that is worded differently from the expected reply.
+**Still failing on the golden set:** a bike-shipping question that misses the $59 bike rate, a volume-discount question routed to the documents only, a bulk quote routed to SQL instead of an action (the agent quoted $750 for 30 locks instead of applying the 12% volume discount, $660), one hybrid answer that drops the database fact, and one correct refusal that is worded differently from the expected reply.
+
+**Held-out set.** The prompt fixes above were written after looking at the golden questions, so 89% overstates the agent. [evals/holdout.jsonl](evals/holdout.jsonl) has 39 new questions on facts and wordings the golden set doesn't use. It was committed before its first run, and no prompt was changed after seeing the results. The agent scored **77%**, about 12 points below the golden set. Its failures show weaknesses the golden set missed:
+
+- **Confident wrong answers when a policy question is routed to SQL.** *What is the maximum rider weight for road bikes?* came back as "9430.14 pounds", read from the `Product.Weight` column (the policy says 275 lb). *What extra discount do Platinum members get?* came back as "none" (the policy says 5%). The output guard passed both, because it checks that sources are cited, not that the claim is true.
+- **Product names:** the database stores `Classic Vest, M`, so a query for `'Classic Vest'` finds nothing.
+- **Quote requests still go to SQL** instead of the action subgraph, as in the golden set.
+- **A retrieval miss** on a fact in the wholesale PDF.
 
 ## Defence in depth
 
@@ -181,12 +188,13 @@ Each has a short record in [docs/adr](docs/adr/).
 
 ## Limitations and next steps
 
-- **Numbers are from single runs** on a local model and vary by a question or two between runs. The prompt fixes were also written after looking at these same questions, so a held-out question set would give a fairer measure.
+- **Numbers are from single runs** on a local model and vary by a question or two between runs. The held-out set (77%) is the fairer measure of how the agent handles new questions.
+- **The citation check is not a fact check.** An answer that cites `[DB]` passes even when it reads the wrong column, as the held-out results show.
 - **Regex guards miss paraphrases.** A reworded injection gets past the filter and relies on the prompt; an LLM-based classifier would be a further layer.
 - **The action limit is per conversation**, not per customer, because there are no user accounts.
 - **Redaction covers emails and phone numbers only.** Names and addresses would need an NER tool such as Presidio.
 - **Refreshing the UI during an approval** starts a new conversation; the paused one stays in `checkpoints.db`.
-- **Next:** a smaller model for chunk grading to cut latency, a held-out eval set, and exposing document search as a second MCP server.
+- **Next:** route policy questions away from SQL when the database has no matching column, fuzzy product-name matching, a fact-level grounding check, a smaller model for chunk grading to cut latency, and exposing document search as a second MCP server.
 
 ## Project layout
 

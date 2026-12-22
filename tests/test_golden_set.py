@@ -7,8 +7,16 @@ import pytest
 from awc_agent.guardrails.input_guard import check_input
 from awc_agent.nodes.router import RouteName
 
-GOLDEN = Path(__file__).parents[1] / "evals" / "golden.jsonl"
-CASES = [json.loads(line) for line in GOLDEN.read_text().splitlines() if line.strip()]
+EVALS = Path(__file__).parents[1] / "evals"
+
+
+def _load(name: str) -> list[dict]:
+    return [json.loads(line) for line in (EVALS / name).read_text().splitlines() if line.strip()]
+
+
+GOLDEN = _load("golden.jsonl")
+HOLDOUT = _load("holdout.jsonl")
+CASES = GOLDEN + HOLDOUT
 IDS = [c["id"] for c in CASES]
 
 REQUIRED = {
@@ -22,6 +30,12 @@ REQUIRED = {
 
 def test_ids_are_unique():
     assert len(IDS) == len(set(IDS))
+
+
+def test_holdout_questions_are_new():
+    seen = {c["question"].lower() for c in GOLDEN}
+
+    assert not [c["id"] for c in HOLDOUT if c["question"].lower() in seen]
 
 
 @pytest.mark.parametrize("case", CASES, ids=IDS)
