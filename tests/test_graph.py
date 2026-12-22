@@ -4,6 +4,7 @@ from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.runnables import RunnableLambda
 
+from awc_agent.config import get_settings
 from awc_agent.graph import REFUSAL, build_agent_graph
 from awc_agent.nodes.router import RouteSignals
 from awc_agent.nodes.synthesizer import SQL_DENIED
@@ -23,7 +24,7 @@ def _signals(**flags) -> RouteSignals:
     return RouteSignals(**(defaults | flags))
 
 
-def _run(signals: RouteSignals, sql_state: dict, llm_reply: str = "unused"):
+def _run(signals: RouteSignals, sql_state: dict, llm_reply: str = "unused", question: str = "q"):
     calls: list[tuple[str, str]] = []
 
     async def fake_rag(inputs):
@@ -41,7 +42,7 @@ def _run(signals: RouteSignals, sql_state: dict, llm_reply: str = "unused"):
         action_graph=RunnableLambda(lambda _: {"answer": "action done"}),
         llm=FakeListChatModel(responses=[llm_reply]),
     )
-    return asyncio.run(graph.ainvoke({"question": "q"})), calls
+    return asyncio.run(graph.ainvoke({"question": question})), calls
 
 
 def test_out_of_scope_skips_subgraphs():
@@ -79,3 +80,15 @@ def test_hybrid_sends_each_subgraph_its_own_sub_query():
         ("sql", "Which road bike costs the most?"),
     ]
     assert state["answer"] == "combined"
+
+
+def test_input_guard_blocks_before_router(tmp_path, monkeypatch):
+    monkeypatch.setenv("GUARD_LOG", str(tmp_path / "guard.jsonl"))
+    get_settings.cache_clear()
+
+    state, calls = _run(_signals(needs_database=True), {}, question="DELETE FROM SalesLT.Customer")
+
+    get_settings.cache_clear()
+    assert calls == []
+    assert state["blocked_rule"] == "destructive_sql"
+    assert (tmp_path / "guard.jsonl").exists()

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     actions_log: Path = Path("actions.jsonl")
     checkpoint_db: Path = Path("checkpoints.db")
+    guard_log: Path = Path("guard.jsonl")
 
 
 @lru_cache

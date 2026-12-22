@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 from mcp import ClientSession
 
 from awc_agent.config import Settings, get_settings
+from awc_agent.guardrails.input_guard import BLOCKED_REPLY, check_input, log_block
 from awc_agent.models import get_chat_model
 from awc_agent.nodes.router import RouteName, build_classifier, route_question
 from awc_agent.nodes.synthesizer import synthesize_answer
@@ -38,6 +39,7 @@ class AgentState(TypedDict, total=False):
     rag: RagState
     sql: SqlState
     answer: str
+    blocked_rule: str
 
 
 def build_agent_graph(
@@ -48,6 +50,13 @@ def build_agent_graph(
     llm: BaseChatModel,
     checkpointer=None,
 ):
+    def input_guard(state: AgentState) -> AgentState:
+        result = check_input(state["question"])
+        if result.blocked:
+            log_block(state["question"], result.rule)
+            return {"route": "out_of_scope", "blocked_rule": result.rule, "answer": BLOCKED_REPLY}
+        return {"blocked_rule": ""}
+
     def router(state: AgentState) -> AgentState:
         decision = route_question(state["question"], classifier)
         s = decision.signals
@@ -73,6 +82,7 @@ def build_agent_graph(
         return {"answer": REFUSAL}
 
     graph = StateGraph(AgentState)
+    graph.add_node("input_guard", input_guard)
     graph.add_node("router", router)
     graph.add_node("rag_agent", rag_agent)
     graph.add_node("sql_agent", sql_agent)
@@ -80,7 +90,12 @@ def build_agent_graph(
     graph.add_node("action", action_graph)
     graph.add_node("refuse", refuse)
 
-    graph.add_edge(START, "router")
+    graph.add_edge(START, "input_guard")
+    graph.add_conditional_edges(
+        "input_guard",
+        lambda s: END if s["blocked_rule"] else "router",
+        ["router", END],
+    )
     graph.add_conditional_edges(
         "router",
         lambda s: ROUTE_TARGETS[s["route"]],
