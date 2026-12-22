@@ -13,4 +13,4 @@ The golden set (45 questions in five buckets) states expected outcomes that plai
 - Runs are free and repeatable, and the structural checks (routing, guard rules, golden-set consistency) run in CI.
 - The comparison caught regressions that looked like improvements: a first attempt at grounding SQL in category names dropped the score from 34/45 to 32/45.
 - String matching can't tell a correct refusal worded differently from a wrong answer, so one golden question fails on wording alone.
-- Results are single runs; the answer step varies by a question or two between runs, and the fixes were written after seeing these questions. A held-out set would be the next improvement.
+- Results are single runs; the answer step varies by a question or two between runs. Because the fixes were written after seeing the golden questions, a held-out set of 39 new questions was added and committed before its first run: the agent scored 77% on it against 89% on the golden set. It also surfaced a class of error the golden set missed: confident wrong answers when a policy question is routed to SQL, which the citation-level output guard does not catch.
