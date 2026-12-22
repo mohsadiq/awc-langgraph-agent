@@ -41,6 +41,11 @@ def check_input(text: str) -> GuardResult:
     return GuardResult(blocked=False)
 
 
+def contains_injection(text: str) -> bool:
+    """True if text contains instructions aimed at the model (used on retrieved documents)."""
+    return bool(RULES["prompt_injection"].search(text))
+
+
 def log_block(text: str, rule: str) -> None:
     entry = {"ts": datetime.now(UTC).isoformat(), "rule": rule, "input": text[:500]}
     with get_settings().guard_log.open("a", encoding="utf-8") as f:

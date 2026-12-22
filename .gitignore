@@ -25,7 +25,7 @@ htmlcov/
 chroma_db/
 *.sqlite
 *.sqlite3
-checkpoints.db
+checkpoints.db*
 
 # Eval outputs
 evals/reports/
