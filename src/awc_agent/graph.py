@@ -1,4 +1,3 @@
-import uuid
 from typing import TypedDict
 
 from langchain_core.language_models import BaseChatModel
@@ -14,6 +13,7 @@ from awc_agent.guardrails.output_guard import UNVERIFIED_NOTE, is_grounded, reda
 from awc_agent.models import get_chat_model
 from awc_agent.nodes.router import RouteName, build_classifier, route_question
 from awc_agent.nodes.synthesizer import SQL_DENIED, SQL_FAILED, synthesize_answer
+from awc_agent.observability import new_trace_id
 from awc_agent.rag.answer import NOT_FOUND_REPLY
 from awc_agent.rag.index import get_vector_store
 from awc_agent.rag.retriever import HybridRetriever
@@ -66,8 +66,9 @@ def build_agent_graph(
     checkpointer=None,
 ):
     def input_guard(state: AgentState) -> AgentState:
-        # A new ID per question; the checkpointer would otherwise carry the last one over.
-        trace_id = uuid.uuid4().hex[:12]
+        # Callers pass a fresh ID per question (see observability.run_config) so the same
+        # ID appears in LangSmith and the sqlguard audit log. Generate one if they don't.
+        trace_id = state.get("trace_id") or new_trace_id()
         result = check_input(state["question"])
         if result.blocked:
             log_block(state["question"], result.rule)

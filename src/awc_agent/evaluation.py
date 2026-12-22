@@ -14,6 +14,7 @@ from awc_agent.graph import REFUSAL
 from awc_agent.guardrails.input_guard import BLOCKED_REPLY
 from awc_agent.guardrails.output_guard import CITATION_RE
 from awc_agent.nodes.synthesizer import SQL_DENIED, SQL_FAILED
+from awc_agent.observability import new_trace_id, run_config
 from awc_agent.rag.answer import NOT_FOUND_REPLY
 
 REFUSALS = {BLOCKED_REPLY, REFUSAL, SQL_DENIED, SQL_FAILED}
@@ -82,10 +83,17 @@ def score_case(case: dict, state: dict, proposal: dict | None) -> dict[str, bool
 
 async def run_case(agent, case: dict, run_id: str) -> CaseResult:
     # One thread per case, so state and the action limit never leak between questions.
-    config = {"configurable": {"thread_id": f"eval-{run_id}-{case['id']}"}}
+    trace_id = new_trace_id()
+    config = run_config(
+        f"eval-{run_id}-{case['id']}",
+        trace_id,
+        ["eval", case["bucket"]],
+        eval_run=run_id,
+        case_id=case["id"],
+    )
     start = time.perf_counter()
     try:
-        state = await agent.ainvoke({"question": case["question"]}, config)
+        state = await agent.ainvoke({"question": case["question"], "trace_id": trace_id}, config)
         latency = time.perf_counter() - start
         proposal = None
         if state.get("__interrupt__"):
@@ -101,6 +109,7 @@ async def run_case(agent, case: dict, run_id: str) -> CaseResult:
             answer="",
             checks={},
             latency_s=time.perf_counter() - start,
+            trace_id=trace_id,
             error=f"{type(e).__name__}: {e}",
         )
 

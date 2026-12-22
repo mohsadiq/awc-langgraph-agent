@@ -1,11 +1,13 @@
 import argparse
 import asyncio
 import json
+import os
 import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from langchain_core.tracers.langchain import wait_for_all_tracers
 from langchain_mcp_adapters.resources import load_mcp_resources
 from langchain_mcp_adapters.tools import load_mcp_tools
 from langgraph.checkpoint.memory import InMemorySaver
@@ -23,6 +25,7 @@ from awc_agent.evaluation import (
 from awc_agent.graph import create_agent
 from awc_agent.models import get_chat_model
 from awc_agent.nodes.router import build_classifier, route_question
+from awc_agent.observability import configure_tracing, new_trace_id, run_config
 from awc_agent.rag.answer import citation_label
 from awc_agent.rag.index import build_chunks, get_vector_store, index_chunks
 from awc_agent.rag.retriever import HybridRetriever
@@ -65,15 +68,22 @@ async def _chat(thread_id: str) -> None:
     ):
         agent = await create_agent(session, settings, checkpointer=saver)
         print(f"Thread {thread_id}. Empty line to quit.")
+        if os.environ.get("LANGSMITH_TRACING") == "true":
+            print(f"Tracing to LangSmith project '{settings.langsmith_project}'.")
         while True:
             proposal = await _pending_proposal(agent, config)
             if proposal:
-                state = await agent.ainvoke(Command(resume=await _ask_approval(proposal)), config)
+                # Resume under the paused question's trace ID, so both halves share it.
+                paused = (await agent.aget_state(config)).values
+                run = run_config(thread_id, paused["trace_id"], ["chat", "resume"])
+                state = await agent.ainvoke(Command(resume=await _ask_approval(proposal)), run)
             else:
                 question = (await asyncio.to_thread(input, "\nyou> ")).strip()
                 if not question:
                     break
-                state = await agent.ainvoke({"question": question}, config)
+                trace_id = new_trace_id()
+                run = run_config(thread_id, trace_id, ["chat"])
+                state = await agent.ainvoke({"question": question, "trace_id": trace_id}, run)
             if await _pending_proposal(agent, config) is None:
                 print(f"[route: {state['route']} | trace: {state['trace_id']}]\n{state['answer']}")
 
@@ -265,4 +275,11 @@ def main() -> None:
     chat.set_defaults(func=cmd_chat)
 
     args = parser.parse_args()
-    args.func(args)
+    settings = get_settings()
+    if not configure_tracing(settings) and settings.langsmith_tracing:
+        print("LANGSMITH_TRACING is on but LANGSMITH_API_KEY is empty; tracing is off.")
+    try:
+        args.func(args)
+    finally:
+        # Traces upload in a background thread; wait so short commands don't lose them.
+        wait_for_all_tracers()
