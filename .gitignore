@@ -40,3 +40,6 @@ evals/reports/
 
 actions.jsonl
 guard.jsonl
+# Chainlit
+.files/
+.chainlit/translations/
