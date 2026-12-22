@@ -1,3 +1,5 @@
+> Original project plan, written before implementation. See the [README](../README.md) for what was built and the [ADRs](adr/) for how decisions changed.
+
 # AWC LangGraph Agent: Project Plan
 
 **Goal:** one project that demonstrates **orchestration, RAG, MCP, guardrails, tool calling and human-in-the-loop (HITL)** around a fictional bike company, Adventure Works Cycles (AWC).
