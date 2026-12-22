@@ -38,6 +38,7 @@ def _run(signals: RouteSignals, sql_state: dict, llm_reply: str = "unused"):
         classifier=RunnableLambda(lambda _: signals),
         rag_graph=RunnableLambda(fake_rag),
         sql_graph=RunnableLambda(fake_sql),
+        action_graph=RunnableLambda(lambda _: {"answer": "action done"}),
         llm=FakeListChatModel(responses=[llm_reply]),
     )
     return asyncio.run(graph.ainvoke({"question": "q"})), calls

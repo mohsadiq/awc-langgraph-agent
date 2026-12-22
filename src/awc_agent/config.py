@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     sqlguard_dir: Path = Path("../sqlguard-mcp")
 
     actions_log: Path = Path("actions.jsonl")
+    checkpoint_db: Path = Path("checkpoints.db")
 
 
 @lru_cache
