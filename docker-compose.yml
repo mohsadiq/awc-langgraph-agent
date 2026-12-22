@@ -1,0 +1,69 @@
+# Full demo: SQL Server with AdventureWorksLT, the read-only login, and the agent UI.
+# Ollama runs on the host (Docker on macOS can't use the GPU); pull the models first.
+#
+#   cp .env.example .env    # set SA_PASSWORD and READER_PASSWORD
+#   docker compose up --build
+#   open http://localhost:8000
+
+services:
+  db-download:
+    image: curlimages/curl:8.11.1
+    user: root
+    volumes: [backup:/backup]
+    entrypoint: >
+      sh -c 'test -s /backup/aw.bak && echo "backup present" || curl -fL -o /backup/aw.bak
+      https://github.com/Microsoft/sql-server-samples/releases/download/adventureworks/AdventureWorksLT2022.bak'
+
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    depends_on:
+      db-download: { condition: service_completed_successfully }
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD:?set SA_PASSWORD in .env}
+    volumes:
+      - backup:/backup:ro
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1" || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  db-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    depends_on:
+      db: { condition: service_healthy }
+    volumes:
+      - ./docker/sqlserver/init.sql:/init.sql:ro
+    entrypoint: >
+      /opt/mssql-tools18/bin/sqlcmd -C -S db -U sa -P ${SA_PASSWORD}
+      -v ReaderPassword=${READER_PASSWORD:?set READER_PASSWORD in .env} -i /init.sql
+
+  app:
+    build: .
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+    env_file: .env
+    environment:
+      # Overrides for running inside Docker; everything else comes from .env.
+      # These must be here, not only in the Dockerfile, because env_file would override them.
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      CHROMA_DIR: /data/chroma
+      CHECKPOINT_DB: /data/checkpoints.db
+      ACTIONS_LOG: /data/actions.jsonl
+      GUARD_LOG: /data/guard.jsonl
+      SQLGUARD_AUDIT_LOG: /data/audit.jsonl
+      SQLGUARD_COMMAND: sqlguard-mcp
+      SQLGUARD_SERVER: db,1433
+      SQLGUARD_USER: copilot_ro
+      SQLGUARD_PASSWORD: ${READER_PASSWORD}
+    ports: ["8000:8000"]
+    volumes: [appdata:/data]
+
+volumes:
+  backup:
+  sqldata:
+  appdata:

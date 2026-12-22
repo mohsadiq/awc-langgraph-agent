@@ -42,6 +42,7 @@ class RagState(TypedDict, total=False):
     docs: list[Document]
     rewrites: int
     answer: Answer
+    filtered: list[str]
 
 
 def build_rag_graph(retriever: Retriever, llm: BaseChatModel, max_rewrites: int = 1):
@@ -50,13 +51,14 @@ def build_rag_graph(retriever: Retriever, llm: BaseChatModel, max_rewrites: int 
 
     def retrieve(state: RagState) -> RagState:
         query = state.get("query") or state["question"]
-        safe = []
+        safe, filtered = [], list(state.get("filtered", []))
         for doc in retriever.invoke(query):
             if contains_injection(doc.page_content):
                 log_block(f"{doc.id}: {doc.page_content}", "doc_injection")
+                filtered.append(doc.id)
             else:
                 safe.append(doc)
-        return {"query": query, "docs": safe}
+        return {"query": query, "docs": safe, "filtered": filtered}
 
     def grade(state: RagState) -> RagState:
         relevant = [

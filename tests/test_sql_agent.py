@@ -44,11 +44,24 @@ def test_repairs_query_after_error():
 
 def test_gives_up_after_max_retries():
     run_sql = FakeRunSql(["REJECTED: Only SELECT queries are allowed"] * 3)
+    attempts = ["DELETE FROM SalesLT.Product", "DROP TABLE SalesLT.Product", "TRUNCATE TABLE x"]
 
-    state = _run(run_sql, ["DELETE FROM SalesLT.Product"])
+    state = _run(run_sql, attempts)
 
     assert len(run_sql.calls) == 3
     assert state["error"].startswith("REJECTED")
+
+
+def test_repeated_query_stops_retrying():
+    error = "REJECTED: Could not parse SQL. \x1b[4mTOP\x1b[0m 1"
+    run_sql = FakeRunSql([error] * 3)
+    bad = "SELECT Name FROM SalesLT.Product TOP 1"
+
+    state = _run(run_sql, [bad, bad.lower() + "  "])
+
+    assert run_sql.calls == [bad]
+    assert state["error"] == "REJECTED: Could not parse SQL. TOP 1"
+    assert state["attempts"] == 2
 
 
 def test_permission_denied_is_not_retried():
