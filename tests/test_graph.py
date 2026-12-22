@@ -36,7 +36,13 @@ def _signals(**flags) -> RouteSignals:
     return RouteSignals(**(defaults | flags))
 
 
-def _run(signals: RouteSignals, sql_state: dict, llm_reply: str = "unused", question: str = "q"):
+def _run(
+    signals: RouteSignals,
+    sql_state: dict,
+    llm_reply: str = "unused",
+    question: str = "q",
+    trace_id: str = "",
+):
     calls: list[tuple[str, str]] = []
 
     async def fake_rag(inputs):
@@ -54,7 +60,8 @@ def _run(signals: RouteSignals, sql_state: dict, llm_reply: str = "unused", ques
         action_graph=RunnableLambda(lambda _: {"answer": "action done"}),
         llm=FakeListChatModel(responses=[llm_reply]),
     )
-    return asyncio.run(graph.ainvoke({"question": question})), calls
+    inputs = {"question": question, **({"trace_id": trace_id} if trace_id else {})}
+    return asyncio.run(graph.ainvoke(inputs)), calls
 
 
 def test_out_of_scope_skips_subgraphs():
@@ -120,3 +127,12 @@ def test_sql_subgraph_receives_the_run_trace_id():
 
     assert len(state["trace_id"]) == 12
     assert state["sql"]["trace_id"] == state["trace_id"]
+
+
+def test_caller_trace_id_is_used_for_the_run():
+    graph_state, _ = _run(
+        _signals(needs_database=True), SQL_OK, "$3,578 [DB]", trace_id="caller-id"
+    )
+
+    assert graph_state["trace_id"] == "caller-id"
+    assert graph_state["sql"]["trace_id"] == "caller-id"

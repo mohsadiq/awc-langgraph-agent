@@ -2,7 +2,7 @@ import asyncio
 
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-from awc_agent.subgraphs.sql_agent import build_sql_graph, extract_sql
+from awc_agent.subgraphs.sql_agent import build_sql_graph, category_notes, extract_sql
 
 BAD_SQL = "SELECT TOP 5 Nme FROM SalesLT.Product"
 GOOD_SQL = "SELECT TOP 5 Name FROM SalesLT.Product"
@@ -67,3 +67,15 @@ def test_trace_id_is_sent_with_every_attempt():
     _run(run_sql, [BAD_SQL, GOOD_SQL])
 
     assert run_sql.trace_ids == ["run-42", "run-42"]
+
+
+def test_category_notes_group_subcategories_by_parent():
+    table = (
+        "Parent | Category\nBikes | Mountain Bikes\nBikes | Road Bikes\nComponents | Road Frames"
+    )
+
+    notes = category_notes(table)
+
+    assert "subcategory: 'Mountain Bikes', 'Road Bikes', 'Road Frames'." in notes
+    assert "'Bikes', 'Components' are parent categories only" in notes
+    assert category_notes("ERROR: something failed") == ""

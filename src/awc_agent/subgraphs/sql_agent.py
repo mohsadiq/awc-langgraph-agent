@@ -24,6 +24,10 @@ SQL_PROMPT = ChatPromptTemplate.from_messages(
             "Rules:\n"
             "- One SELECT only, with TOP, and schema-qualified tables (SalesLT.Product).\n"
             "- Never select EmailAddress, Phone, PasswordHash or PasswordSalt.\n"
+            "- Price, cheapest and most expensive always mean ListPrice. Use StandardCost "
+            "only when asked about cost or margin.\n"
+            "- Only filter by category when the question names a product type.\n"
+            "- To count customers, use COUNT(CustomerID), not COUNT(*).\n"
             "- Reply with only the SQL, no explanation.",
         ),
         ("human", "{question}{feedback}"),
@@ -38,6 +42,37 @@ class SqlState(TypedDict, total=False):
     result: str
     error: str
     attempts: int
+
+
+CATEGORY_SQL = (
+    "SELECT TOP 100 parent.Name AS Parent, pc.Name AS Category "
+    "FROM SalesLT.ProductCategory pc "
+    "JOIN SalesLT.ProductCategory parent ON parent.ProductCategoryID = pc.ParentProductCategoryID "
+    "ORDER BY parent.Name, pc.Name"
+)
+
+
+def category_notes(table: str) -> str:
+    """Turn the 'Parent | Category' rows from CATEGORY_SQL into a line per top-level category."""
+    groups: dict[str, list[str]] = {}
+    for line in table.splitlines()[1:]:
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) == 2 and all(parts):
+            groups.setdefault(parts[0], []).append(parts[1])
+    if not groups:
+        return ""
+    names = ", ".join(f"'{n}'" for subs in groups.values() for n in subs)
+    parents = ", ".join(f"'{p}'" for p in groups)
+    return (
+        "Product categories:\n"
+        f"- Every product belongs to exactly one subcategory: {names}.\n"
+        f"- {parents} are parent categories only; no product is linked to them directly.\n"
+        "- Filter by product type through the subcategory, e.g. "
+        "JOIN SalesLT.ProductCategory pc ON pc.ProductCategoryID = p.ProductCategoryID "
+        "WHERE pc.Name = 'Road Bikes'. Never filter Product.Name for a type and never guess IDs.\n"
+        "- For revenue per parent category, also join ProductCategory to itself on "
+        "ParentProductCategoryID."
+    )
 
 
 def _is_retryable(error: str) -> bool:
@@ -57,7 +92,8 @@ def build_sql_graph(run_sql: RunSql, llm: BaseChatModel, glossary: str, max_retr
         if state.get("error"):
             feedback = (
                 f"\n\nYour previous query:\n{state['sql']}\n"
-                f"failed with:\n{state['error']}\nWrite a corrected query."
+                f"failed with:\n{state['error']}\n"
+                "Write a different, corrected query. Do not repeat the same query."
             )
         text = await writer.ainvoke(
             {"glossary": glossary, "question": state["question"], "feedback": feedback}

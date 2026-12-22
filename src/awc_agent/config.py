@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +25,11 @@ class Settings(BaseSettings):
     checkpoint_db: Path = Path("checkpoints.db")
     guard_log: Path = Path("guard.jsonl")
     max_actions_per_thread: int = 3
+
+    langsmith_tracing: bool = False
+    langsmith_api_key: SecretStr | None = None
+    langsmith_project: str = "awc-langgraph-agent"
+    langsmith_endpoint: str | None = None
 
 
 @lru_cache
