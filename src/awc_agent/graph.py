@@ -9,7 +9,12 @@ from mcp import ClientSession
 
 from awc_agent.config import Settings, get_settings
 from awc_agent.guardrails.input_guard import BLOCKED_REPLY, check_input, log_block
-from awc_agent.guardrails.output_guard import UNVERIFIED_NOTE, is_grounded, redact_pii
+from awc_agent.guardrails.output_guard import (
+    UNVERIFIED_NOTE,
+    is_grounded,
+    redact_pii,
+    unsupported_numbers,
+)
 from awc_agent.models import get_chat_model
 from awc_agent.nodes.router import RouteName, build_classifier, route_question
 from awc_agent.nodes.synthesizer import SQL_DENIED, SQL_FAILED, synthesize_answer
@@ -18,12 +23,14 @@ from awc_agent.rag.answer import NOT_FOUND_REPLY
 from awc_agent.rag.index import get_vector_store
 from awc_agent.rag.retriever import HybridRetriever
 from awc_agent.subgraphs.action_agent import build_action_graph
+from awc_agent.subgraphs.product_names import load_product_names
 from awc_agent.subgraphs.rag_agent import RagState, build_rag_graph
 from awc_agent.subgraphs.sql_agent import (
     CATEGORY_SQL,
     SqlState,
     build_sql_graph,
     category_notes,
+    parse_categories,
 )
 from awc_agent.tools.actions import ACTION_TOOLS
 from awc_agent.tools.mcp_client import tool_text
@@ -92,7 +99,13 @@ def build_agent_graph(
         }
 
     async def rag_agent(state: AgentState) -> AgentState:
-        return {"rag": await rag_graph.ainvoke({"question": state["docs_query"]})}
+        if state["route"] == "hybrid":
+            # Leave out the database part: the grader rejects chunks that answer only half.
+            return {"rag": await rag_graph.ainvoke({"question": state["docs_query"]})}
+        # The short query finds better chunks, but drops details, such as "a bike" from a
+        # shipping question. So search with it, then grade and answer with the full question.
+        inputs = {"question": state["question"], "query": state["docs_query"]}
+        return {"rag": await rag_graph.ainvoke(inputs)}
 
     async def sql_agent(state: AgentState) -> AgentState:
         inputs = {"question": state["sql_question"], "trace_id": state["trace_id"]}
@@ -113,6 +126,12 @@ def build_agent_graph(
             grounded = is_grounded(answer, rag.get("docs", []), bool(sql.get("result")))
             if not grounded:
                 log_block(state["question"], "ungrounded")
+            evidence = [d.page_content for d in rag.get("docs", [])]
+            evidence += [state["question"], sql.get("sql") or "", sql.get("result") or ""]
+            if unknown := unsupported_numbers(answer, *evidence):
+                log_block(f"{state['question']} -> {', '.join(unknown)}", "unsupported_number")
+                grounded = False
+            if not grounded:
                 answer += UNVERIFIED_NOTE
 
         answer, redactions = redact_pii(answer)
@@ -159,15 +178,17 @@ async def create_agent(session: ClientSession, settings: Settings | None = None,
     async def run_sql(sql: str, trace_id: str) -> str:
         return tool_text(await tools["run_select"].ainvoke({"sql": sql, "trace_id": trace_id}))
 
-    # Real category names, read once at startup, so the model never has to guess them.
-    notes = category_notes(await run_sql(CATEGORY_SQL, "startup"))
-    if notes:
+    # Real category and product names, read once at startup, so the model never has to guess them.
+    groups = parse_categories(await run_sql(CATEGORY_SQL, "startup"))
+    categories = {name for subs in groups.values() for name in subs} | set(groups)
+    products = await load_product_names(run_sql)
+    if notes := category_notes(groups):
         glossary = f"{glossary}\n\n{notes}"
 
     return build_agent_graph(
         classifier=build_classifier(llm),
         rag_graph=build_rag_graph(HybridRetriever(get_vector_store(s)), llm),
-        sql_graph=build_sql_graph(run_sql, llm, glossary),
+        sql_graph=build_sql_graph(run_sql, llm, glossary, products=products, categories=categories),
         action_graph=build_action_graph(llm, ACTION_TOOLS, max_actions=s.max_actions_per_thread),
         llm=llm,
         checkpointer=checkpointer,

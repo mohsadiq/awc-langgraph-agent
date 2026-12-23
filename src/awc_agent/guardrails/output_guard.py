@@ -55,3 +55,23 @@ def is_grounded(answer: str, docs: list[Document], has_db_result: bool) -> bool:
     if has_db_result:
         allowed.add("DB")
     return cited <= allowed
+
+
+NUMBER_RE = re.compile(r"\d+(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+LIST_MARKER_RE = re.compile(r"^\s*\d+\.\s", re.MULTILINE)
+
+
+def _numbers(text: str) -> set[str]:
+    return {n.replace(",", "") for n in NUMBER_RE.findall(text)}
+
+
+def unsupported_numbers(answer: str, *evidence: str) -> list[str]:
+    """Numbers in the answer that appear nowhere in the evidence, allowing for rounding."""
+    known = {float(n) for text in evidence for n in _numbers(text)}
+
+    def supported(number: str) -> bool:
+        decimals = len(number.partition(".")[2])
+        return any(abs(k - float(number)) <= 0.5 * 10**-decimals + 1e-9 for k in known)
+
+    text = LIST_MARKER_RE.sub("", CITATION_RE.sub("", answer))
+    return sorted(n for n in _numbers(text) if not supported(n))

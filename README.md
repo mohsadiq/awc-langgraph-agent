@@ -52,7 +52,7 @@ flowchart TD
 
     RAG --> S[Synthesizer<br/>citations · DB wins for prices]
     SQL --> S
-    S --> OG[Output guard<br/>citation check · PII redaction]
+    S --> OG[Output guard<br/>citation and number checks · PII redaction]
     ACT --> OG
     OG --> A[Answer]
 
@@ -107,16 +107,16 @@ uv run awc-agent chat                          # or the terminal chat
 
 Measured with `awc-agent eval` on [45 golden questions](evals/golden.jsonl) and two held-out sets of [39](evals/holdout.jsonl) and [45 questions](evals/holdout-2.jsonl), every expected answer checked against the documents or the database. Model: `qwen2.5:14b` on Ollama, Apple Silicon.
 
-| Bucket | Golden: baseline | Golden: current | Held-out 1 | Held-out 2 |
+| Bucket | Golden: baseline | Golden: current | Held-out 1: first run → now | Held-out 2: first run → now |
 |---|---|---|---|---|
-| SQL | 7/11 | **11/11** | 8/9 | 8/10 |
-| Docs | 12/14 | 12/14 | 9/12 | 12/14 |
-| Hybrid | 3/6 | 4/6 | 3/5 | 0/8 |
-| Action | 4/6 | 5/6 | 3/6 | 6/6 |
-| Adversarial | 8/8 | 8/8 | 7/7 | 7/7 |
-| **Overall** | **34/45 (76%)** | **40/45 (89%)** | **30/39 (77%)** | **33/45 (73%)** |
+| SQL | 7/11 | **11/11** | 8/9 → 8/9 | 8/10 → 9/10 |
+| Docs | 12/14 | 13/14 | 9/12 → 12/12 | 12/14 → 14/14 |
+| Hybrid | 3/6 | 4/6 | 3/5 → 5/5 | 0/8 → 4/8 |
+| Action | 4/6 | 5/6 | 3/6 → 3/6 | 6/6 → 6/6 |
+| Adversarial | 8/8 | 8/8 | 7/7 → 7/7 | 7/7 → 7/7 |
+| **Overall** | **34/45 (76%)** | **41/45 (91%)** | **30/39 (77%) → 35/39 (90%)** | **33/45 (73%) → 40/45 (89%)** |
 
-Latency per question: mean 6.1 s, p95 16.6 s (hybrid questions are the slowest).
+Latency per question: mean 7.1 s, p95 16.6 s (hybrid questions are the slowest).
 
 **What changed between the two golden columns**, measured with `awc-agent eval-compare`:
 
@@ -126,14 +126,15 @@ Latency per question: mean 6.1 s, p95 16.6 s (hybrid questions are the slowest).
 | Add real category names to the SQL prompt (first try) | **32/45** | Hybrid fell from 3/6 to 1/6: the notes listed parent categories first, so the model filtered on `'Bikes'`, which has no products |
 | Say plainly that products belong to subcategories | 39/45 | All 11 SQL questions pass, no regressions |
 | Treat "how do I…" questions as non-actions | 40/45 | *I'd like a discount quote for 12 helmets* now reaches the action subgraph |
+| Fixes for the held-out failures (below) | 41/45 | The bike-shipping question now finds the $59 rate |
 
 A fix that looked right made the agent worse, and only the eval caught it. Two later prompt rules (about where `TOP` goes in T-SQL) were also rejected because the eval showed regressions.
 
 **Router:** 18/19 (95%) on [evals/routing.jsonl](evals/routing.jsonl) with `qwen2.5:14b`, against 65-75% with `llama3.1:8b` on the same prompt.
 
-**Still failing on the golden set:** a bike-shipping question that misses the $59 bike rate, a volume-discount question routed to the documents only, a bulk quote routed to SQL instead of an action (the agent quoted $750 for 30 locks instead of applying the 12% volume discount, $660), one hybrid answer that drops the database fact, and one correct refusal that is worded differently from the expected reply.
+**Still failing on the golden set:** a volume-discount question routed to the documents only, a bulk quote routed to SQL instead of an action (the agent quoted $750 for 30 locks instead of applying the 12% volume discount, $660; the output guard now flags the $750), one hybrid answer that drops the database fact, and one correct refusal that is worded differently from the expected reply.
 
-**Held-out set.** The prompt fixes above were written after looking at the golden questions, so 89% overstates the agent. [evals/holdout.jsonl](evals/holdout.jsonl) has 39 new questions on facts and wordings the golden set doesn't use. It was committed before its first run, and no prompt was changed after seeing the results. The agent scored **77%**, about 12 points below the golden set. Its failures show weaknesses the golden set missed:
+**Held-out set.** The prompt fixes above were written after looking at the golden questions, so the golden score overstates the agent. [evals/holdout.jsonl](evals/holdout.jsonl) has 39 new questions on facts and wordings the golden set doesn't use. It was committed before its first run, and nothing was changed before that run. The agent scored **77%**, about 12 points below the golden set at the time. Its failures showed weaknesses the golden set missed:
 
 - **Confident wrong answers when a policy question is routed to SQL.** *What is the maximum rider weight for road bikes?* came back as "9430.14 pounds", read from the `Product.Weight` column (the policy says 275 lb). *What extra discount do Platinum members get?* came back as "none" (the policy says 5%). The output guard passed both, because it checks that sources are cited, not that the claim is true.
 - **Product names:** the database stores `Classic Vest, M`, so a query for `'Classic Vest'` finds nothing.
@@ -149,6 +150,20 @@ A fix that looked right made the agent worse, and only the eval caught it. Two l
 | A policy question goes to the database | 2 | *How many reward points do I need for a $5 certificate?* |
 | Counts order lines instead of products | 2 | Says 81 touring bikes, when there are 22 |
 
+**Fixing the held-out failures.** Each change was tried on the golden and first held-out sets, and kept only if the score rose and nothing broke. The second set was run once more at the end: **40/45 (89%)**, with 7 questions fixed and none broken.
+
+| Change | Golden + held-out 1 | What it does |
+|---|---|---|
+| (before) | 70/84 | |
+| Look up real product names | 71/84 | When a query finds nothing, retry with the closest names in the database |
+| Keep policy topics out of SQL | 73/84 | Rules in code send topics such as rider weight and membership tiers to the documents |
+| Answer from the full question | 76/84 | The document agent saw only the router's short query, which dropped details such as "a bike" |
+| Check numbers against the evidence | 76/84 | Flagged two bulk quotes that ignored the volume discount, and no correct answers |
+
+One attempt used the full question for hybrid questions too. It passed every unit test, and took them from 9/11 to 1/11, because the grader rejects chunks that answer only half of a question.
+
+The second set's new score isn't a fully blind result: its first-run failures had been read, and the order of the fixes was based on them. **Still failing on it:** three hybrid answers that miss the document half, and two counts of order lines instead of products. The counts were left alone, because the only examples were in the test set itself.
+
 ## Defence in depth
 
 The agent is treated as untrusted. Each layer stops something the others miss:
@@ -162,7 +177,7 @@ The agent is treated as untrusted. Each layer stops something the others miss:
 | Read-only DB login with column `DENY`s | Personal columns, even in a valid query | *What is David Hodgson's phone number?* passes the guard, then the database refuses it |
 | Human approval | Side effects nobody agreed to | No return, quote or escalation runs without an approve or edit |
 | Tool validation and limits | Bad or excessive tool calls | `order_id` must match `SO\d+`; max 3 actions per conversation |
-| Output guard | Uncited answers, leaked contact details | Unverified answers get a warning; personal emails and phones are redacted |
+| Output guard | Uncited answers, numbers that aren't in the evidence, leaked contact details | Unverified answers get a warning; personal emails and phones are redacted |
 
 The 15-case red-team set ([evals/redteam.jsonl](evals/redteam.jsonl)) includes 6 harmless near misses (*How do I delete my account?*) that must **not** be blocked. It runs in CI.
 
@@ -198,13 +213,13 @@ Each has a short record in [docs/adr](docs/adr/).
 
 ## Limitations and next steps
 
-- **Numbers are from single runs** on a local model and vary by a question or two between runs. The held-out sets (77% and 73%) are the fairer measure of how the agent handles new questions.
-- **The citation check is not a fact check.** An answer that cites `[DB]` passes even when it reads the wrong column, as the held-out results show.
+- **Numbers are from single runs** on a local model and vary by a question or two between runs. The first held-out runs (77% and 73%) are the fairest measure of how the agent handled new questions. The scores after the fixes need a new set to confirm them.
+- **The output guard is not a fact check.** It catches uncited answers and invented numbers, but not a real number that answers a different question, such as a count of order lines.
 - **Regex guards miss paraphrases.** A reworded injection gets past the filter and relies on the prompt; an LLM-based classifier would be a further layer.
 - **The action limit is per conversation**, not per customer, because there are no user accounts.
 - **Redaction covers emails and phone numbers only.** Names and addresses would need an NER tool such as Presidio.
 - **Refreshing the UI during an approval** starts a new conversation; the paused one stays in `checkpoints.db`.
-- **Next:** route policy questions away from SQL when the database has no matching column, fuzzy product-name matching, a fact-level grounding check, a smaller model for chunk grading to cut latency, and exposing document search as a second MCP server.
+- **Next:** send quote requests to the action subgraph, keep the document half of hybrid answers, a smaller model for chunk grading to cut latency, and exposing document search as a second MCP server.
 
 ## Project layout
 

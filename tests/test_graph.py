@@ -47,6 +47,8 @@ def _run(
 
     async def fake_rag(inputs):
         calls.append(("rag", inputs["question"]))
+        if "query" in inputs:
+            calls.append(("search", inputs["query"]))
         return {"docs": [DOC], "answer": Answer(text="docs answer", found=True)}
 
     async def fake_sql(inputs):
@@ -100,6 +102,15 @@ def test_hybrid_sends_each_subgraph_its_own_sub_query():
     ]
     assert state["answer"] == reply
     assert state["grounded"]
+
+
+def test_docs_question_is_searched_short_but_answered_in_full():
+    signals = _signals(needs_documents=True, docs_query="shipping cost")
+    question = "How much does it cost to ship a bike?"
+
+    _, calls = _run(signals, {}, question=question)
+
+    assert calls == [("rag", question), ("search", "shipping cost")]
 
 
 def test_input_guard_blocks_before_router(guard_log):
