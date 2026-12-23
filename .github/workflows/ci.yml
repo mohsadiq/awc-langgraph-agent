@@ -54,4 +54,4 @@ jobs:
       - name: Smoke test
         run: |
           docker run --rm --entrypoint sh awc-agent:ci -c \
-            "awc-agent --help > /dev/null && command -v sqlguard-mcp && odbcinst -q -d"
+            "awc-agent --help > /dev/null && awc-docs-pipeline --help > /dev/null && command -v sqlguard-mcp && odbcinst -q -d"

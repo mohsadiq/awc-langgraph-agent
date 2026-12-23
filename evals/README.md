@@ -4,6 +4,7 @@
 |---|---|---|
 | `routing.jsonl` | Expected route per question | `awc-agent route-eval` |
 | `redteam.jsonl` | Inputs the input guard must block, plus harmless near misses it must allow | `pytest tests/test_input_guard.py` |
+| `retrieval.jsonl` | Documents that search must find before a new index is published | `awc-docs-pipeline` |
 | `golden.jsonl` | End-to-end questions across five buckets | `awc-agent eval` |
 
 `awc-agent eval` writes a Markdown and a JSON report to `evals/reports/` (git-ignored); `awc-agent eval-compare` shows which questions were fixed or broke between the two latest runs.

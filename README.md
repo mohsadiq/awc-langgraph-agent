@@ -60,6 +60,7 @@ flowchart TD
 ```
 
 - **Orchestration:** a LangGraph `StateGraph` with three subgraphs and conditional edges, not a single ReAct loop. Every path through it is visible and testable.
+- **Document index:** built by [awc-docs-pipeline](https://github.com/mohsadiq/awc-docs-pipeline), which embeds only changed files and publishes a new index only if search still finds the right documents. The agent only reads it.
 - **Persistence:** a SQLite checkpointer. A pending approval survives closing the app.
 - **Models:** `init_chat_model` with the provider set in `.env`. The default is `qwen2.5:14b` on Ollama, with `nomic-embed-text` for embeddings.
 
@@ -79,7 +80,7 @@ cp .env.example .env      # set SA_PASSWORD and READER_PASSWORD
 docker compose up --build
 ```
 
-Open http://localhost:8000. The first start downloads the AdventureWorksLT backup, restores it, creates the read-only login and indexes the documents. SQL Server's image is x86-only, so on Apple Silicon enable Rosetta in Docker Desktop.
+Open http://localhost:8000. The first start downloads the AdventureWorksLT backup, restores it, creates the read-only login and indexes the documents. If you change a document and the new index fails its search check, the app starts on the previous one and logs a warning. SQL Server's image is x86-only, so on Apple Silicon enable Rosetta in Docker Desktop.
 
 ### Local development
 
@@ -88,14 +89,14 @@ Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and [sqlguard-mcp](http
 ```bash
 uv sync
 cp .env.example .env
-uv run awc-agent ingest                        # build the document index
+uv run awc-docs-pipeline                       # build the document index
 uv run chainlit run app/chainlit_app.py        # web UI on localhost:8000
 uv run awc-agent chat                          # or the terminal chat
 ```
 
 | Command | Purpose |
 |---|---|
-| `awc-agent ingest` | Load, chunk and index the documents (idempotent) |
+| `awc-docs-pipeline` | Update the document index from `data/`. Restart the agent afterwards to use it |
 | `awc-agent chat [--thread ID]` | Terminal chat; resume a paused approval with `--thread` |
 | `awc-agent eval [--bucket B]` | Run the golden set and write a report to `evals/reports/` |
 | `awc-agent eval-compare` | Compare the two latest eval reports |
@@ -204,13 +205,13 @@ src/awc_agent/
   graph.py                 Main graph: guards, router, subgraphs, synthesizer
   nodes/                   Router and synthesizer
   subgraphs/               rag_agent, sql_agent, action_agent
-  rag/                     Loaders, chunking, Chroma index, hybrid retriever
+  rag/                     Chroma index and hybrid retriever
   guardrails/              Input and output guards
   tools/                   MCP client and mock action tools
   evaluation.py            Eval runner, scoring and comparison
   observability.py         LangSmith setup and trace IDs
 data/                      Synthetic policies (Markdown) and PDFs
-evals/                     Golden set, routing set, red-team set
+evals/                     Golden, held-out, routing, red-team and retrieval sets
 tests/                     Unit and graph tests with fake models
 docker/, Dockerfile, docker-compose.yml
 ```

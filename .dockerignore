@@ -3,7 +3,7 @@
 .env
 .env.*
 !.env.example
-.chroma
+.chroma*
 .files
 **/__pycache__
 .pytest_cache
@@ -13,5 +13,6 @@
 *.jsonl
 !evals/*.jsonl
 evals/reports
+/reports
 tests
 docker/sqlserver

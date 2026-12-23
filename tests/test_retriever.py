@@ -2,8 +2,7 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 
 from awc_agent.config import Settings
-from awc_agent.rag.chunking import Chunk
-from awc_agent.rag.index import get_vector_store, index_chunks
+from awc_agent.rag.index import get_vector_store
 from awc_agent.rag.retriever import HybridRetriever, reciprocal_rank_fusion, tokenize
 
 
@@ -26,15 +25,18 @@ def test_rrf_ranks_docs_found_by_both_lists_first():
     assert [d.id for d in fused][0] == "b"
 
 
+def _doc(id: str, text: str, doc_type: str) -> Document:
+    return Document(id=id, page_content=text, metadata={"doc_type": doc_type})
+
+
 def _retriever(tmp_path) -> HybridRetriever:
     store = get_vector_store(Settings(chroma_dir=tmp_path), DeterministicFakeEmbedding(size=16))
-    index_chunks(
-        store,
+    store.add_documents(
         [
-            Chunk("FAQ-001-000", "Track your order SO71774 online.", {"doc_type": "faq"}),
-            Chunk("POL-001-000", "Helmets can be returned within 30 days.", {"doc_type": "policy"}),
-            Chunk("POL-002-000", "Bundle discounts apply to bikes.", {"doc_type": "policy"}),
-        ],
+            _doc("FAQ-001-000", "Track your order SO71774 online.", "faq"),
+            _doc("POL-001-000", "Helmets can be returned within 30 days.", "policy"),
+            _doc("POL-002-000", "Bundle discounts apply to bikes.", "policy"),
+        ]
     )
     return HybridRetriever(store, k=3)
 
