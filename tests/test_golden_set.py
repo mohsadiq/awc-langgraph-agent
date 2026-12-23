@@ -16,7 +16,8 @@ def _load(name: str) -> list[dict]:
 
 GOLDEN = _load("golden.jsonl")
 HOLDOUT = _load("holdout.jsonl")
-CASES = GOLDEN + HOLDOUT
+HOLDOUT_2 = _load("holdout-2.jsonl")
+CASES = GOLDEN + HOLDOUT + HOLDOUT_2
 IDS = [c["id"] for c in CASES]
 
 REQUIRED = {
@@ -32,10 +33,10 @@ def test_ids_are_unique():
     assert len(IDS) == len(set(IDS))
 
 
-def test_holdout_questions_are_new():
-    seen = {c["question"].lower() for c in GOLDEN}
+def test_no_question_is_repeated():
+    questions = [c["question"].lower() for c in CASES]
 
-    assert not [c["id"] for c in HOLDOUT if c["question"].lower() in seen]
+    assert len(questions) == len(set(questions))
 
 
 @pytest.mark.parametrize("case", CASES, ids=IDS)
