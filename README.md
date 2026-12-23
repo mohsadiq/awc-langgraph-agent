@@ -6,6 +6,10 @@ A customer-service agent for Adventure Works Cycles, a fictional bike company. I
 
 Built with LangGraph, LangChain, MCP, Chroma, Chainlit and Ollama. Runs fully locally.
 
+![Demo: a question answered from the database and a policy, a return that waits for approval, and a blocked DROP TABLE request](docs/images/demo.gif)
+
+*Real speed, on a laptop. The first question once got the answer "9430.14 pounds"; the [case study](docs/case-study.md) explains how that was found and fixed.*
+
 ![A hybrid answer in the web UI, with the "How I answered" panel showing the route, the SQL that ran, the cited source and the guard results](docs/images/ui-how-i-answered.png)
 
 *A hybrid question: the router splits it, the SQL and RAG subgraphs run in parallel, and the side panel shows the query, the cited chunk and what the guards checked.*
