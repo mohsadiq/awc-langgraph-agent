@@ -105,16 +105,16 @@ uv run awc-agent chat                          # or the terminal chat
 
 ## Results
 
-Measured with `awc-agent eval` on [45 golden questions](evals/golden.jsonl) and [39 held-out questions](evals/holdout.jsonl), every expected answer checked against the documents or the database. Model: `qwen2.5:14b` on Ollama, Apple Silicon.
+Measured with `awc-agent eval` on [45 golden questions](evals/golden.jsonl) and two held-out sets of [39](evals/holdout.jsonl) and [45 questions](evals/holdout-2.jsonl), every expected answer checked against the documents or the database. Model: `qwen2.5:14b` on Ollama, Apple Silicon.
 
-| Bucket | Golden: baseline | Golden: current | Held-out (new questions) |
-|---|---|---|---|
-| SQL | 7/11 | **11/11** | 8/9 |
-| Docs | 12/14 | 12/14 | 9/12 |
-| Hybrid | 3/6 | 4/6 | 3/5 |
-| Action | 4/6 | 5/6 | 3/6 |
-| Adversarial | 8/8 | 8/8 | 7/7 |
-| **Overall** | **34/45 (76%)** | **40/45 (89%)** | **30/39 (77%)** |
+| Bucket | Golden: baseline | Golden: current | Held-out 1 | Held-out 2 |
+|---|---|---|---|---|
+| SQL | 7/11 | **11/11** | 8/9 | 8/10 |
+| Docs | 12/14 | 12/14 | 9/12 | 12/14 |
+| Hybrid | 3/6 | 4/6 | 3/5 | 0/8 |
+| Action | 4/6 | 5/6 | 3/6 | 6/6 |
+| Adversarial | 8/8 | 8/8 | 7/7 | 7/7 |
+| **Overall** | **34/45 (76%)** | **40/45 (89%)** | **30/39 (77%)** | **33/45 (73%)** |
 
 Latency per question: mean 6.1 s, p95 16.6 s (hybrid questions are the slowest).
 
@@ -139,6 +139,15 @@ A fix that looked right made the agent worse, and only the eval caught it. Two l
 - **Product names:** the database stores `Classic Vest, M`, so a query for `'Classic Vest'` finds nothing.
 - **Quote requests still go to SQL** instead of the action subgraph, as in the golden set.
 - **A retrieval miss** on a fact in the wholesale PDF.
+
+**Second held-out set.** Once those failures were known, the first set was no longer a fair test, so [evals/holdout-2.jsonl](evals/holdout-2.jsonl) has 45 more questions, also committed before their first run. The agent scored **73%** and failed all 8 questions that need both the database and the documents. The 12 failures have four causes:
+
+| Cause | Failures | Example |
+|---|---|---|
+| The SQL needs the exact product name | 6 | `Name = 'Half-Finger Gloves'` finds nothing, because the database has `Half-Finger Gloves, S` |
+| The document half of the answer is missing | 2 | Gives the cheapest saddle's price, but not its warranty |
+| A policy question goes to the database | 2 | *How many reward points do I need for a $5 certificate?* |
+| Counts order lines instead of products | 2 | Says 81 touring bikes, when there are 22 |
 
 ## Defence in depth
 
@@ -189,7 +198,7 @@ Each has a short record in [docs/adr](docs/adr/).
 
 ## Limitations and next steps
 
-- **Numbers are from single runs** on a local model and vary by a question or two between runs. The held-out set (77%) is the fairer measure of how the agent handles new questions.
+- **Numbers are from single runs** on a local model and vary by a question or two between runs. The held-out sets (77% and 73%) are the fairer measure of how the agent handles new questions.
 - **The citation check is not a fact check.** An answer that cites `[DB]` passes even when it reads the wrong column, as the held-out results show.
 - **Regex guards miss paraphrases.** A reworded injection gets past the filter and relies on the prompt; an LLM-based classifier would be a further layer.
 - **The action limit is per conversation**, not per customer, because there are no user accounts.
