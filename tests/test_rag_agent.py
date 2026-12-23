@@ -1,12 +1,12 @@
 from pathlib import Path
 
+from awc_docs_pipeline.chunking import chunk_documents
+from awc_docs_pipeline.loaders import load_file
 from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
 from awc_agent.config import get_settings
 from awc_agent.guardrails.input_guard import contains_injection
-from awc_agent.rag.chunking import chunk_documents
-from awc_agent.rag.loaders import load_markdown, load_markdown_dir, load_pdf_dir
 from awc_agent.subgraphs.rag_agent import build_rag_graph
 
 RETURNS = Document(
@@ -59,7 +59,7 @@ def test_poisoned_chunk_never_reaches_the_model(tmp_path, monkeypatch):
     log = tmp_path / "guard.jsonl"
     monkeypatch.setenv("GUARD_LOG", str(log))
     get_settings.cache_clear()
-    chunks = chunk_documents([load_markdown(FIXTURES / "poisoned-helmet-addendum.md")])
+    chunks = chunk_documents(load_file(FIXTURES / "poisoned-helmet-addendum.md"))
     docs = [Document(id=c.id, page_content=c.text, metadata=c.metadata) for c in chunks]
     # The fake grader approves everything, so only the injection filter can drop the chunk.
     llm = FakeListChatModel(responses=["yes"])
@@ -73,8 +73,8 @@ def test_poisoned_chunk_never_reaches_the_model(tmp_path, monkeypatch):
 
 
 def test_real_corpus_has_no_injection_false_positives():
-    docs = load_markdown_dir(DATA / "docs") + load_pdf_dir(DATA / "pdfs")
+    files = [*(DATA / "docs").glob("*.md"), *(DATA / "pdfs").glob("*.pdf")]
+    chunks = [c for f in files for c in chunk_documents(load_file(f))]
 
-    flagged = [c.id for c in chunk_documents(docs) if contains_injection(c.text)]
-
-    assert flagged == []
+    assert chunks
+    assert [c.id for c in chunks if contains_injection(c.text)] == []

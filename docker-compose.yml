@@ -52,6 +52,7 @@ services:
       # These must be here, not only in the Dockerfile, because env_file would override them.
       OLLAMA_BASE_URL: http://host.docker.internal:11434
       CHROMA_DIR: /data/chroma
+      REPORTS_DIR: /data/reports
       CHECKPOINT_DB: /data/checkpoints.db
       ACTIONS_LOG: /data/actions.jsonl
       GUARD_LOG: /data/guard.jsonl

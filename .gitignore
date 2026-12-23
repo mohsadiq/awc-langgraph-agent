@@ -21,11 +21,14 @@ dist/
 htmlcov/
 
 # RAG index / local stores
-.chroma/
+.chroma*/
 chroma_db/
 *.sqlite
 *.sqlite3
 checkpoints.db*
+
+# Document pipeline reports
+/reports/
 
 # Eval outputs
 evals/reports/

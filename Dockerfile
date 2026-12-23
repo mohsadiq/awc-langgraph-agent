@@ -29,6 +29,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 COPY app ./app
 COPY data ./data
+COPY evals/retrieval.jsonl ./evals/
 COPY .chainlit ./.chainlit
 COPY chainlit.md ./
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
@@ -43,6 +44,7 @@ USER awc
 
 # Writable state lives in /data (a volume), not in the image.
 ENV CHROMA_DIR=/data/chroma \
+    REPORTS_DIR=/data/reports \
     CHECKPOINT_DB=/data/checkpoints.db \
     ACTIONS_LOG=/data/actions.jsonl \
     GUARD_LOG=/data/guard.jsonl \
