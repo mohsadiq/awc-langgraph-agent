@@ -7,6 +7,8 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langgraph.graph import END, START, StateGraph
 
+from awc_agent.subgraphs.product_names import is_empty, name_hint
+
 # (sql, trace_id) -> tool output
 RunSql = Callable[[str, str], Awaitable[str]]
 
@@ -43,6 +45,7 @@ class SqlState(TypedDict, total=False):
     sql: str
     result: str
     error: str
+    hint: str
     attempts: int
     tried: list[str]
     repeated: bool
@@ -56,13 +59,17 @@ CATEGORY_SQL = (
 )
 
 
-def category_notes(table: str) -> str:
-    """Turn the 'Parent | Category' rows from CATEGORY_SQL into a line per top-level category."""
+def parse_categories(table: str) -> dict[str, list[str]]:
+    """Group the 'Parent | Category' rows from CATEGORY_SQL by parent."""
     groups: dict[str, list[str]] = {}
     for line in table.splitlines()[1:]:
         parts = [p.strip() for p in line.split("|")]
         if len(parts) == 2 and all(parts):
             groups.setdefault(parts[0], []).append(parts[1])
+    return groups
+
+
+def category_notes(groups: dict[str, list[str]]) -> str:
     if not groups:
         return ""
     names = ", ".join(f"'{n}'" for subs in groups.values() for n in subs)
@@ -92,7 +99,14 @@ def extract_sql(text: str) -> str:
     return (match.group(1) if match else text).strip().rstrip(";")
 
 
-def build_sql_graph(run_sql: RunSql, llm: BaseChatModel, glossary: str, max_retries: int = 2):
+def build_sql_graph(
+    run_sql: RunSql,
+    llm: BaseChatModel,
+    glossary: str,
+    max_retries: int = 2,
+    products: list[str] | None = None,
+    categories: set[str] | None = None,
+):
     writer = SQL_PROMPT | llm | StrOutputParser()
 
     async def write_sql(state: SqlState) -> SqlState:
@@ -102,6 +116,11 @@ def build_sql_graph(run_sql: RunSql, llm: BaseChatModel, glossary: str, max_retr
                 f"\n\nYour previous query:\n{state['sql']}\n"
                 f"failed with:\n{state['error']}\n"
                 "Write a different, corrected query. Do not repeat the same query."
+            )
+        elif state.get("hint"):
+            feedback = (
+                f"\n\nYour previous query:\n{state['sql']}\nfound nothing.\n{state['hint']}\n"
+                "Write a corrected query."
             )
         text = await writer.ainvoke(
             {"glossary": glossary, "question": state["question"], "feedback": feedback}
@@ -118,15 +137,17 @@ def build_sql_graph(run_sql: RunSql, llm: BaseChatModel, glossary: str, max_retr
     async def execute(state: SqlState) -> SqlState:
         output = await run_sql(state["sql"], state.get("trace_id", ""))
         if output.startswith(ERROR_PREFIXES):
-            return {"error": ANSI_RE.sub("", output), "result": ""}
-        return {"error": "", "result": output}
+            return {"error": ANSI_RE.sub("", output), "result": "", "hint": ""}
+        hint = name_hint(state["sql"], products or [], categories or set())
+        return {"error": "", "result": output, "hint": hint if is_empty(output) else ""}
 
     def after_write(state: SqlState) -> str:
         # A repeated query would fail the same way, so stop and keep the last error.
         return END if state.get("repeated") else "run_sql"
 
     def after_run(state: SqlState) -> str:
-        if state["error"] and state["attempts"] <= max_retries and _is_retryable(state["error"]):
+        failed = state["hint"] or (state["error"] and _is_retryable(state["error"]))
+        if failed and state["attempts"] <= max_retries:
             return "write_sql"
         return END
 

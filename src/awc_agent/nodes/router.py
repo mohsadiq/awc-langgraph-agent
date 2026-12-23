@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 
 from langchain_core.language_models import BaseChatModel
@@ -59,6 +60,47 @@ ROUTER_PROMPT = ChatPromptTemplate.from_messages(
 
 FALLBACK = RouteDecision(route="docs")
 
+# Topics only the documents cover. The database has columns that look related, such as
+# Product.Weight for a rider weight limit, so the model can't be trusted to tell them apart.
+POLICY_RE = re.compile(
+    r"\bwarrant(?:y|ies)\b"
+    r"|\brider(?:'s)?\b.{0,30}\bweigh|\bweight (?:limit|capacity)|\bload (?:limit|capacity)"
+    r"|\bweight\b.{0,30}\b(?:rider|carry|hold|support)|\bheavy\b.{0,20}\brider"
+    r"|\breward|\bmembership|\b(?:silver|gold|platinum) (?:members?|tier|status|customers?)\b"
+    r"|\breturn (?:window|policy|shipping|fee)|\brestocking\b|\brefund"
+    r"|\b(?:standard|expedited|overnight|international|free) (?:shipping|delivery)\b"
+    r"|\bprice[- ]match",
+    re.IGNORECASE,
+)
+PRICE_RE = re.compile(r"\bprice|\bcost|\bcheap|\bexpensive", re.IGNORECASE)
+NEXT_QUESTION_RE = re.compile(
+    r",?\s+and\s+(?=(?:what|which|how|who|when|is|are|does|do|can)\b)", re.IGNORECASE
+)
+
+
+def _is_policy(part: str) -> bool:
+    if not POLICY_RE.search(part):
+        return False
+    # "the price and weight limit of X" also asks for a price, so the database still gets it.
+    return not (PRICE_RE.search(part) and " and " in part)
+
+
+def apply_policy_rules(question: str, s: RouteSignals) -> RouteSignals:
+    """Send policy topics to the documents, and keep them out of the database question."""
+    if not s.needs_database or not POLICY_RE.search(question):
+        return s
+    parts = NEXT_QUESTION_RE.split(s.sql_question or question)
+    policy = [p for p in parts if _is_policy(p)]
+    facts = [p for p in parts if not _is_policy(p)]
+    return s.model_copy(
+        update={
+            "needs_database": bool(facts),
+            "needs_documents": True,
+            "sql_question": " and ".join(facts),
+            "docs_query": s.docs_query or " and ".join(policy) or question,
+        }
+    )
+
 
 def decide_route(s: RouteSignals) -> RouteName:
     if s.off_topic:
@@ -81,4 +123,5 @@ def route_question(question: str, classifier: Runnable) -> RouteDecision:
         signals = classifier.invoke({"question": question})
     except Exception:
         return FALLBACK
+    signals = apply_policy_rules(question, signals)
     return RouteDecision(route=decide_route(signals), signals=signals)

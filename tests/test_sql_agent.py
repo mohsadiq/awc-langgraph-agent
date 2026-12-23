@@ -2,7 +2,12 @@ import asyncio
 
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-from awc_agent.subgraphs.sql_agent import build_sql_graph, category_notes, extract_sql
+from awc_agent.subgraphs.sql_agent import (
+    build_sql_graph,
+    category_notes,
+    extract_sql,
+    parse_categories,
+)
 
 BAD_SQL = "SELECT TOP 5 Nme FROM SalesLT.Product"
 GOOD_SQL = "SELECT TOP 5 Name FROM SalesLT.Product"
@@ -18,8 +23,9 @@ class FakeRunSql:
         return self.outputs[len(self.calls) - 1]
 
 
-def _run(run_sql: FakeRunSql, responses: list[str]) -> dict:
-    graph = build_sql_graph(run_sql, FakeListChatModel(responses=responses), glossary="")
+def _run(run_sql: FakeRunSql, responses: list[str], **options) -> dict:
+    llm = FakeListChatModel(responses=responses)
+    graph = build_sql_graph(run_sql, llm, glossary="", **options)
     inputs = {"question": "top 5 products by price", "trace_id": "run-42"}
     return asyncio.run(graph.ainvoke(inputs))
 
@@ -74,6 +80,29 @@ def test_permission_denied_is_not_retried():
     assert state["error"] == denied
 
 
+VEST_SQL = "SELECT TOP 1 ListPrice FROM SalesLT.Product WHERE Name = 'Classic Vest'"
+VEST_LIKE = "SELECT TOP 1 ListPrice FROM SalesLT.Product WHERE Name LIKE 'Classic Vest%'"
+
+
+def test_retries_with_real_names_when_a_product_name_matches_nothing():
+    run_sql = FakeRunSql(["ListPrice\n(no rows)", "ListPrice\n63.5000"])
+
+    state = _run(run_sql, [VEST_SQL, VEST_LIKE], products=["Classic Vest, S", "Chain"])
+
+    assert run_sql.calls == [VEST_SQL, VEST_LIKE]
+    assert state["result"] == "ListPrice\n63.5000"
+
+
+def test_empty_result_is_kept_when_names_are_not_the_problem():
+    run_sql = FakeRunSql(["n\n0"])
+    sql = "SELECT COUNT(*) AS n FROM SalesLT.ProductCategory pc WHERE pc.Name = 'Vests'"
+
+    state = _run(run_sql, [sql], products=["Classic Vest, S"], categories={"Vests"})
+
+    assert run_sql.calls == [sql]
+    assert state["result"] == "n\n0"
+
+
 def test_trace_id_is_sent_with_every_attempt():
     run_sql = FakeRunSql(["ERROR: Invalid column name 'Nme'", "Name\nRoad-150 Red"])
 
@@ -87,8 +116,8 @@ def test_category_notes_group_subcategories_by_parent():
         "Parent | Category\nBikes | Mountain Bikes\nBikes | Road Bikes\nComponents | Road Frames"
     )
 
-    notes = category_notes(table)
+    notes = category_notes(parse_categories(table))
 
     assert "subcategory: 'Mountain Bikes', 'Road Bikes', 'Road Frames'." in notes
     assert "'Bikes', 'Components' are parent categories only" in notes
-    assert category_notes("ERROR: something failed") == ""
+    assert category_notes(parse_categories("ERROR: something failed")) == ""
