@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mohsadiq/awc-langgraph-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/mohsadiq/awc-langgraph-agent/actions/workflows/ci.yml)
 
-A customer-service agent for Adventure Works Cycles, a fictional bike company. It answers from a SQL Server database (through a guard-railed MCP server) and from policy documents, manuals and PDFs (through hybrid RAG). Any action with side effects waits for a person to approve it. Everything is measured with a 45-question eval set and traced end to end.
+A customer-service agent for Adventure Works Cycles, a fictional bike company. It answers from a SQL Server database (through a guard-railed MCP server) and from policy documents, manuals and PDFs (through hybrid RAG). Any action with side effects waits for a person to approve it. Everything is measured with 129 eval questions and traced end to end.
 
 Built with LangGraph, LangChain, MCP, Chroma, Chainlit and Ollama. Runs fully locally.
 
@@ -25,6 +25,26 @@ Built with LangGraph, LangChain, MCP, Chroma, Chainlit and Ollama. Runs fully lo
 *Actions pause for approval. The arguments can be edited before anything runs.*
 
 When the catalog PDF and the database disagree on a price, the database wins and the answer says so. For example, the catalog lists the Cable Lock at $29.95 and the database at $25.00.
+
+## The whole system
+
+Three repos work together. Each does one job, and each has one thing it refuses to do.
+
+```mermaid
+flowchart TD
+    C([Customer]) <--> A[awc-langgraph-agent<br/>routes, answers and cites]
+    F[Policies, guides<br/>and PDFs] --> P[awc-docs-pipeline<br/>checks, chunks and embeds]
+    A -- SQL over MCP --> G[sqlguard-mcp<br/>checks and audits]
+    A -- searches --> I[(Document index)]
+    P -- publishes --> I
+    G -- read-only login --> D[(SQL Server)]
+```
+
+| Repo | Job | Refuses to |
+|---|---|---|
+| [awc-langgraph-agent](https://github.com/mohsadiq/awc-langgraph-agent) | Answers customer questions from the database and the documents | Start a return, quote or escalation without a person's approval |
+| [awc-docs-pipeline](https://github.com/mohsadiq/awc-docs-pipeline) | Keeps the document index up to date | Publish an index that no longer finds the right documents |
+| [sqlguard-mcp](https://github.com/mohsadiq/sqlguard-mcp) | Runs the agent's SQL | Write to the database, or return emails, phone numbers or passwords |
 
 ## Architecture
 
