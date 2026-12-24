@@ -152,6 +152,47 @@ ollama pull nomic-embed-text
 
 In `.env`, comment out the two OpenAI blocks and turn on the Ollama ones, then start the app as above. If you already have an index, run `uv run awc-docs-pipeline` after switching; the agent refuses to search an index built with a different model. Docker does this at startup.
 
+### Kubernetes (local practice setup)
+
+The manifests in [k8s/](k8s/) run the same demo on [minikube](https://minikube.sigs.k8s.io/). This is for learning Kubernetes; use Docker Compose if you only want to try the agent. You need Docker, minikube, `kubectl` and a `.env` as in the Quickstart. On Apple Silicon, enable Rosetta in Docker Desktop.
+
+Run these from the repo root, in order:
+
+```bash
+minikube start --driver=docker --cpus=4 --memory=6g
+
+# Images: build the app and copy it into the cluster, then pull SQL Server (x86-only)
+docker build -t awc-agent:dev .
+minikube image load awc-agent:dev
+minikube ssh -- docker pull --platform linux/amd64 mcr.microsoft.com/mssql/server:2022-latest
+
+# Secrets come from .env, so no key or password is written to a manifest
+kubectl create secret generic agent-secrets --from-env-file=<(grep -E '^(OPENAI_API_KEY|LANGSMITH_API_KEY)=' .env)
+kubectl create secret generic db-secrets --from-env-file=<(grep -E '^(SA_PASSWORD|READER_PASSWORD)=' .env)
+
+# Database, then the one-off restore and read-only login
+kubectl apply -f k8s/db.yaml
+kubectl rollout status statefulset/db --timeout=10m
+kubectl create configmap db-init --from-file=docker/sqlserver/init.sql
+kubectl apply -f k8s/db-init.yaml
+kubectl wait --for=condition=complete job/db-init --timeout=5m
+
+# Agent
+kubectl apply -f k8s/config.yaml -f k8s/pod.yaml
+kubectl logs -f agent      # press Ctrl+C once Chainlit says it is available
+kubectl port-forward pod/agent 8000:8000
+```
+
+Open http://localhost:8000. The values in `.env` must not be in quotes, because Kubernetes would keep the quotes as part of the value. [k8s/config.yaml](k8s/config.yaml) sets the models and the LangSmith EU endpoint; change the endpoint if your LangSmith account is in another region. Tracing stays off without a LangSmith key.
+
+After changing a setting or the code, run `kubectl delete pod agent` and apply the agent again (for code, rebuild and load the image before applying). `minikube stop` pauses the cluster; `minikube delete` removes it and all its data.
+
+Current limits:
+
+- The agent is a single bare Pod, so Kubernetes doesn't recreate it if it's deleted.
+- It has no volume yet: deleting the Pod loses chat memory, pending approvals, the document index and the logs.
+- It has no Service or Ingress, so you reach it with `port-forward`.
+
 ## Results
 
 Measured with `awc-agent eval` on 129 questions ([45 golden](evals/golden.jsonl) and two held-out sets of [39](evals/holdout.jsonl) and [45](evals/holdout-2.jsonl)) and [14 short conversations](evals/followups.jsonl) that test memory. Every expected answer was checked against the documents or the database.
@@ -323,6 +364,7 @@ data/                      Synthetic policies (Markdown) and PDFs
 evals/                     Golden, held-out, follow-up, routing, red-team and retrieval sets
 tests/                     Unit and graph tests with fake models
 docker/, Dockerfile, docker-compose.yml
+k8s/                       Kubernetes manifests (local practice setup)
 ```
 
 All company data is synthetic. AdventureWorksLT is Microsoft's sample database.
