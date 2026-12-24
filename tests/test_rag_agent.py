@@ -1,9 +1,11 @@
+import threading
 from pathlib import Path
 
 from awc_docs_pipeline.chunking import chunk_documents
 from awc_docs_pipeline.loaders import load_file
 from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.runnables import RunnableLambda
 
 from awc_agent.config import get_settings
 from awc_agent.guardrails.input_guard import contains_injection
@@ -30,10 +32,18 @@ class FakeRetriever:
         return self.docs
 
 
-def test_irrelevant_chunks_are_dropped_before_answering():
-    llm = FakeListChatModel(responses=["yes", "no", "45 days [POL-001 §1. Return windows]."])
+def test_chunks_are_graded_in_parallel_and_irrelevant_ones_dropped():
+    # Both grading calls must be waiting here at once; one at a time would time out.
+    both_grading = threading.Barrier(2, timeout=5)
 
-    state = build_rag_graph(FakeRetriever([RETURNS, CATALOG]), llm).invoke(
+    def fake_llm(prompt):
+        text = prompt.to_string()
+        if "You check whether" not in text:
+            return "45 days [POL-001 §1. Return windows]."
+        both_grading.wait()
+        return "yes" if RETURNS.page_content in text else "no"
+
+    state = build_rag_graph(FakeRetriever([CATALOG, RETURNS]), RunnableLambda(fake_llm)).invoke(
         {"question": "helmet return window?"}
     )
 

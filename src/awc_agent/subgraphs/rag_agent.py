@@ -61,13 +61,14 @@ def build_rag_graph(retriever: Retriever, llm: BaseChatModel, max_rewrites: int 
         return {"query": query, "docs": safe, "filtered": filtered}
 
     def grade(state: RagState) -> RagState:
+        # One model call per chunk, run in parallel. Verdicts come back in chunk order.
+        verdicts = grader.batch(
+            [{"question": state["question"], "chunk": d.page_content} for d in state["docs"]]
+        )
         relevant = [
             d
-            for d in state["docs"]
-            if grader.invoke({"question": state["question"], "chunk": d.page_content})
-            .strip()
-            .lower()
-            .startswith("yes")
+            for d, verdict in zip(state["docs"], verdicts, strict=True)
+            if verdict.strip().lower().startswith("yes")
         ]
         return {"docs": relevant}
 

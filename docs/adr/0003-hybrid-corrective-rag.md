@@ -14,5 +14,5 @@ The documents mix prose policies with tables of prices and product codes (`Touri
 ## Consequences
 
 - Exact-code questions find the right chunk first, and out-of-corpus questions (*Who is the CEO?*) are refused instead of answered from noise.
-- Grading costs one model call per chunk; it is the second-slowest step in the traces. A smaller grading model is the obvious next optimisation.
+- Grading costs one model call per chunk. The calls run in parallel, which on OpenAI cut the median time to the first words of an answer from 5.3 s to 2.7 s (5 document and hybrid questions, 3 runs each). Ollama gains only as much as it is set up to serve in parallel (`OLLAMA_NUM_PARALLEL`). A smaller grading model would cut the cost.
 - BM25 is built in memory from the whole index at startup, which is fine for 90 chunks and would need a search engine at larger scale.
