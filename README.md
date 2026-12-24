@@ -6,13 +6,17 @@ A customer-service agent for Adventure Works Cycles, a fictional bike company. I
 
 Built with LangGraph, LangChain, MCP, Chroma and Chainlit. Runs on OpenAI, or fully locally with Ollama.
 
-![Demo: a question answered from the database and a policy, a return that waits for approval, and a blocked DROP TABLE request](docs/images/demo.gif)
+![Demo: an answer from the database and a policy streaming in, a follow-up about "that bike", a return that waits for approval, and a blocked DROP TABLE request](docs/images/demo.gif)
 
-*Real speed, on a laptop. The first question once got the answer "9430.14 pounds"; the [case study](docs/case-study.md) explains how that was found and fixed.*
+*Real speed, with `gpt-6-luna`. The first question once got the answer "9430.14 pounds"; the [case study](docs/case-study.md) explains how that was found and fixed.*
 
 ![A hybrid answer in the web UI, with the "How I answered" panel showing the route, the SQL that ran, the cited source and the guard results](docs/images/ui-how-i-answered.png)
 
 *A hybrid question: the router splits it, the SQL and RAG subgraphs run in parallel, and the side panel shows the query, the cited chunk and what the guards checked.*
+
+![A follow-up asking about "that bike's frame", with the side panel showing it was understood as a question about the Road-750](docs/images/ui-memory.png)
+
+*A follow-up: "that bike" is the Road-750 from the previous answer. The side panel shows the complete question the agent worked from.*
 
 ## What it does
 
@@ -286,7 +290,7 @@ Each has a short record in [docs/adr](docs/adr/).
 - **Regex guards miss paraphrases.** A reworded injection gets past the filter and relies on the prompt; an LLM-based classifier would be a further layer.
 - **The action limit is per conversation**, not per customer, because there are no user accounts.
 - **Redaction covers emails and phone numbers only.** Names and addresses would need an NER tool such as Presidio.
-- **Memory covers the last 3 exchanges of one conversation.** It was tested on 14 short conversations with `gpt-6-luna` (13 correct), not yet with `qwen2.5:14b`.
+- **Memory covers the last 3 exchanges of one conversation.** It was tested on 14 short conversations with `gpt-6-luna` (13 correct), not yet with `qwen2.5:14b`. A short follow-up to a two-part question can lose a part: after asking for a road bike's price and weight limit, *And for mountain bikes?* asked only about the weight in 7 of 12 rewrites.
 - **Refreshing the UI during an approval** starts a new conversation; the paused one stays in `checkpoints.db`.
 - **Next:** send service and catalog price questions to the documents, keep the document half of hybrid answers, use a smaller model for chunk grading to cut cost, and expose document search as a second MCP server.
 
