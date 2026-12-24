@@ -263,9 +263,9 @@ Every question gets a trace ID. The same ID appears in three places:
 
 From a suspicious query in the audit log you can open the full run that produced it, and the other way round. This is how a bug in the SQL repair loop was found: the audit log showed the same broken query sent three times under one trace ID.
 
-<img src="docs/images/langsmith-trace.png" width="560" alt="LangSmith trace of a hybrid question: input_guard, router and the RAG subgraph with per-call latency and tokens, and the trace_id in the inputs and outputs">
+<img src="docs/images/langsmith-trace.png" width="760" alt="LangSmith trace of a hybrid question: router, then retrieval and the grade step with its five parallel model calls, each with its latency and token count">
 
-*The same kind of run in LangSmith: each node with its latency and token count, and `trace_id` in the inputs and outputs.*
+*The run behind the first screenshot above, in LangSmith. The five document checks run at once: the `grade` step takes 1.35 s, although its calls add up to 3.8 s.*
 
 Tracing is optional: set `LANGSMITH_API_KEY` and `LANGSMITH_TRACING=true` in `.env`, and `LANGSMITH_ENDPOINT` if your account isn't in the default US region.
 
