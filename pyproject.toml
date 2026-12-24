@@ -3,6 +3,7 @@ name = "awc-agent"
 version = "0.1.0"
 description = "Customer-service agent that answers from SQL Server and documents, with guardrails, human approval and evals"
 readme = "README.md"
+license = "MIT"
 authors = [
     { name = "Sadiq Hosainy", email = "moh.sadiq22@gmail.com" }
 ]

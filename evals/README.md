@@ -7,7 +7,7 @@
 | `retrieval.jsonl` | Documents that search must find before a new index is published | `awc-docs-pipeline` |
 | `golden.jsonl` | End-to-end questions across five buckets | `awc-agent eval` |
 | `holdout.jsonl` | 39 questions not used while tuning. Its failures are known now, so it is no longer a fair test | `awc-agent eval --file evals/holdout.jsonl` |
-| `holdout-2.jsonl` | 45 newer held-out questions, committed before their first run | `awc-agent eval --file evals/holdout-2.jsonl` |
+| `holdout-2.jsonl` | 45 newer held-out questions, committed before their first run. Its failures are known now too, so it is no longer a blind test | `awc-agent eval --file evals/holdout-2.jsonl` |
 
 `awc-agent eval` writes a Markdown and a JSON report to `evals/reports/` (git-ignored); `awc-agent eval-compare` shows which questions were fixed or broke between the two latest runs.
 
