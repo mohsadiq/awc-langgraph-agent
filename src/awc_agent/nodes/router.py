@@ -77,6 +77,33 @@ NEXT_QUESTION_RE = re.compile(
     r",?\s+and\s+(?=(?:what|which|how|who|when|is|are|does|do|can)\b)", re.IGNORECASE
 )
 
+# Requests for a discount quote. The model often reads them as price questions, and then the
+# customer never gets the volume discount. See docs/adr/0008-quote-rule.md.
+# "send me a quote", "quote for 12 helmets", "please quote 12 helmets"
+QUOTE_RE = re.compile(
+    r"\b(?:get|have|send|give|provide|prepare|put together|make|do|need|want|like|request"
+    r"|looking for)\b(?: \w+){0,3} (?:quotes?|quotation)\b"
+    r"|\b(?:quotes?|quotation) (?:me|us|for|on|please)\b|\b(?:please|you) quote\b",
+    re.IGNORECASE,
+)
+# "how do I get a quote", "do I need a quote", "my quote for 12 helmets", "I don't need a quote"
+NOT_QUOTE_RE = re.compile(
+    r"\b(?:how (?:do|can|to|long)|what do|do (?:i|we|you))\b[^.?!,]* quot"
+    r"|\b(?:my|the|this|that|your|got|had|received)(?: an?)? quot|\bquot\w+ from\b"
+    r"|(?:n['’]t|\bdont|\bnot|\bwithout)(?: \w+){0,3} quot",
+    re.IGNORECASE,
+)
+
+
+def apply_quote_rule(question: str, s: RouteSignals) -> RouteSignals:
+    """Turn a request for a quote into an action, and leave everything else unchanged."""
+    # The rule can't tell a bike quote from a car insurance quote, so off_topic wins.
+    if s.off_topic or not QUOTE_RE.search(question) or NOT_QUOTE_RE.search(question):
+        return s
+    return RouteSignals(
+        off_topic=False, wants_action=True, needs_database=False, needs_documents=False
+    )
+
 
 def _is_policy(part: str) -> bool:
     if not POLICY_RE.search(part):
@@ -123,5 +150,6 @@ def route_question(question: str, classifier: Runnable) -> RouteDecision:
         signals = classifier.invoke({"question": question})
     except Exception:
         return FALLBACK
+    signals = apply_quote_rule(question, signals)
     signals = apply_policy_rules(question, signals)
     return RouteDecision(route=decide_route(signals), signals=signals)
