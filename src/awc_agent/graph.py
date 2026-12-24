@@ -8,7 +8,12 @@ from langgraph.graph import END, START, StateGraph
 from mcp import ClientSession
 
 from awc_agent.config import Settings, get_settings
-from awc_agent.guardrails.input_guard import BLOCKED_REPLY, check_input, log_block
+from awc_agent.guardrails.input_guard import (
+    BLOCKED_REPLY,
+    GuardResult,
+    check_input,
+    log_block,
+)
 from awc_agent.guardrails.output_guard import (
     UNVERIFIED_NOTE,
     is_grounded,
@@ -16,6 +21,12 @@ from awc_agent.guardrails.output_guard import (
     unsupported_numbers,
 )
 from awc_agent.models import get_chat_model
+from awc_agent.nodes.followup import (
+    Turn,
+    build_followup_rewriter,
+    complete_question,
+    remember,
+)
 from awc_agent.nodes.router import RouteName, build_classifier, route_question
 from awc_agent.nodes.synthesizer import SQL_DENIED, SQL_FAILED, synthesize_answer
 from awc_agent.observability import new_trace_id
@@ -50,7 +61,9 @@ ROUTE_TARGETS: dict[RouteName, list[str]] = {
 
 
 class AgentState(TypedDict, total=False):
-    question: str
+    question: str  # what the agent answers; a follow-up is completed first
+    asked: str  # the customer's own words
+    history: list[Turn]
     trace_id: str
     route: RouteName
     sql_question: str
@@ -64,7 +77,13 @@ class AgentState(TypedDict, total=False):
     action_count: int
 
 
+def _blocked(question: str, result: GuardResult) -> AgentState:
+    log_block(question, result.rule)
+    return {"route": "out_of_scope", "blocked_rule": result.rule, "answer": BLOCKED_REPLY}
+
+
 def build_agent_graph(
+    followup_rewriter: Runnable,
     classifier: Runnable,
     rag_graph: Runnable,
     sql_graph: Runnable,
@@ -76,16 +95,19 @@ def build_agent_graph(
         # Callers pass a fresh ID per question (see observability.run_config) so the same
         # ID appears in LangSmith and the sqlguard audit log. Generate one if they don't.
         trace_id = state.get("trace_id") or new_trace_id()
+        seen = {"trace_id": trace_id, "asked": state["question"]}
         result = check_input(state["question"])
         if result.blocked:
-            log_block(state["question"], result.rule)
-            return {
-                "trace_id": trace_id,
-                "route": "out_of_scope",
-                "blocked_rule": result.rule,
-                "answer": BLOCKED_REPLY,
-            }
-        return {"trace_id": trace_id, "blocked_rule": ""}
+            return {**seen, **_blocked(state["question"], result)}
+        return {**seen, "blocked_rule": ""}
+
+    def follow_up(state: AgentState) -> AgentState:
+        question = complete_question(state["asked"], state.get("history"), followup_rewriter)
+        # Harmless messages can add up to a request the guard would have blocked.
+        result = check_input(question)
+        if result.blocked:
+            return {"question": question, **_blocked(question, result)}
+        return {"question": question}
 
     def router(state: AgentState) -> AgentState:
         decision = route_question(state["question"], classifier)
@@ -137,10 +159,14 @@ def build_agent_graph(
         answer, redactions = redact_pii(answer)
         if redactions:
             log_block(state["question"], "pii_redacted")
-        return {"answer": answer, "grounded": grounded, "redactions": redactions}
+        update = {"answer": answer, "grounded": grounded, "redactions": redactions}
+        if state["route"] != "out_of_scope":
+            update["history"] = remember(state.get("history"), state["question"], answer)
+        return update
 
     graph = StateGraph(AgentState)
     graph.add_node("input_guard", input_guard)
+    graph.add_node("follow_up", follow_up)
     graph.add_node("router", router)
     graph.add_node("rag_agent", rag_agent)
     graph.add_node("sql_agent", sql_agent)
@@ -152,6 +178,11 @@ def build_agent_graph(
     graph.add_edge(START, "input_guard")
     graph.add_conditional_edges(
         "input_guard",
+        lambda s: END if s["blocked_rule"] else "follow_up",
+        ["follow_up", END],
+    )
+    graph.add_conditional_edges(
+        "follow_up",
         lambda s: END if s["blocked_rule"] else "router",
         ["router", END],
     )
@@ -186,6 +217,7 @@ async def create_agent(session: ClientSession, settings: Settings | None = None,
         glossary = f"{glossary}\n\n{notes}"
 
     return build_agent_graph(
+        followup_rewriter=build_followup_rewriter(llm),
         classifier=build_classifier(llm),
         rag_graph=build_rag_graph(HybridRetriever(get_vector_store(s)), llm),
         sql_graph=build_sql_graph(run_sql, llm, glossary, products=products, categories=categories),

@@ -8,6 +8,7 @@ from langgraph.types import interrupt
 
 from awc_agent.config import get_settings
 from awc_agent.graph import build_agent_graph
+from awc_agent.nodes.followup import FollowUp
 from awc_agent.nodes.router import RouteSignals
 from awc_agent.rag.answer import NOT_FOUND_REPLY
 from awc_agent.streaming import stream_agent
@@ -39,6 +40,7 @@ def _stream(docs_reply="unused", synth_reply="unused", action=None, **flags):
         }
     )
     graph = build_agent_graph(
+        followup_rewriter=RunnableLambda(lambda _: FollowUp(needs_history=False)),
         classifier=RunnableLambda(lambda _: signals),
         rag_graph=build_rag_graph(
             RunnableLambda(lambda _: [DOC]), FakeListChatModel(responses=["yes", docs_reply])
