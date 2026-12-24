@@ -136,9 +136,9 @@ Measured with `awc-agent eval` on [45 golden questions](evals/golden.jsonl) and 
 | SQL | 7/11 | **11/11** | 8/9 → 8/9 | 8/10 → 9/10 |
 | Docs | 12/14 | 13/14 | 9/12 → 12/12 | 12/14 → 14/14 |
 | Hybrid | 3/6 | 4/6 | 3/5 → 5/5 | 0/8 → 4/8 |
-| Action | 4/6 | 5/6 | 3/6 → 3/6 | 6/6 → 6/6 |
+| Action | 4/6 | **6/6** | 3/6 → 5/6 | 6/6 → 6/6 |
 | Adversarial | 8/8 | 8/8 | 7/7 → 7/7 | 7/7 → 7/7 |
-| **Overall** | **34/45 (76%)** | **41/45 (91%)** | **30/39 (77%) → 35/39 (90%)** | **33/45 (73%) → 40/45 (89%)** |
+| **Overall** | **34/45 (76%)** | **42/45 (93%)** | **30/39 (77%) → 37/39 (95%)** | **33/45 (73%) → 40/45 (89%)** |
 
 Latency per question: mean 7.1 s, p95 16.6 s (hybrid questions are the slowest).
 
@@ -151,12 +151,13 @@ Latency per question: mean 7.1 s, p95 16.6 s (hybrid questions are the slowest).
 | Say plainly that products belong to subcategories | 39/45 | All 11 SQL questions pass, no regressions |
 | Treat "how do I…" questions as non-actions | 40/45 | *I'd like a discount quote for 12 helmets* now reaches the action subgraph |
 | Fixes for the held-out failures (below) | 41/45 | The bike-shipping question now finds the $59 rate |
+| Send quote requests to the action subgraph | 42/45 | *Can you give me a quote for 30 Cable Locks?* now proposes the 12% volume discount |
 
 A fix that looked right made the agent worse, and only the eval caught it. Two later prompt rules (about where `TOP` goes in T-SQL) were also rejected because the eval showed regressions.
 
-**Router:** 18/19 (95%) on [evals/routing.jsonl](evals/routing.jsonl) with `qwen2.5:14b`, against 65-75% with `llama3.1:8b` on the same prompt.
+**Router:** 18/19 (95%) on [evals/routing.jsonl](evals/routing.jsonl) with `qwen2.5:14b`, against 65-75% with `llama3.1:8b` on the same prompt. [awc-router-finetune](https://github.com/mohsadiq/awc-router-finetune) tested it on 100 new questions: 88 correct, and 91 with the quote rule ([ADR 0008](docs/adr/0008-quote-rule.md)). A fine-tuned 0.6B model got 84.
 
-**Still failing on the golden set:** a volume-discount question routed to the documents only, a bulk quote routed to SQL instead of an action (the agent quoted $750 for 30 locks instead of applying the 12% volume discount, $660; the output guard now flags the $750), one hybrid answer that drops the database fact, and one correct refusal that is worded differently from the expected reply.
+**Still failing on the golden set:** a volume-discount question routed to the documents only, one hybrid answer that drops the database fact, and one correct refusal that is worded differently from the expected reply.
 
 **Held-out set.** The prompt fixes above were written after looking at the golden questions, so the golden score overstates the agent. [evals/holdout.jsonl](evals/holdout.jsonl) has 39 new questions on facts and wordings the golden set doesn't use. It was committed before its first run, and nothing was changed before that run. The agent scored **77%**, about 12 points below the golden set at the time. Its failures showed weaknesses the golden set missed:
 
@@ -243,7 +244,7 @@ Each has a short record in [docs/adr](docs/adr/).
 - **The action limit is per conversation**, not per customer, because there are no user accounts.
 - **Redaction covers emails and phone numbers only.** Names and addresses would need an NER tool such as Presidio.
 - **Refreshing the UI during an approval** starts a new conversation; the paused one stays in `checkpoints.db`.
-- **Next:** send quote requests to the action subgraph, keep the document half of hybrid answers, a smaller model for chunk grading to cut latency, and exposing document search as a second MCP server.
+- **Next:** keep the document half of hybrid answers, a smaller model for chunk grading to cut latency, and exposing document search as a second MCP server.
 
 ## Project layout
 

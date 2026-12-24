@@ -11,3 +11,4 @@ Short records of the main design choices: the context, the decision, and what it
 | [0005](0005-database-wins-for-facts.md) | The database wins for prices and stock, documents for policy | Accepted |
 | [0006](0006-deterministic-evals.md) | Deterministic eval checks instead of an LLM judge | Accepted |
 | [0007](0007-human-approval-for-actions.md) | Every side effect waits for human approval | Accepted |
+| [0008](0008-quote-rule.md) | Catch quote requests with a rule, not a new model | Accepted |
