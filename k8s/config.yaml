@@ -1,0 +1,14 @@
+# Ordinary settings. Keys and passwords go in the agent-secrets Secret, never in this file.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-config
+data:
+  LLM_PROVIDER: openai
+  LLM_MODEL: gpt-6-luna
+  EMBEDDING_PROVIDER: openai
+  EMBEDDING_MODEL: text-embedding-3-small
+  SQLGUARD_SERVER: db,1433
+  SQLGUARD_USER: copilot_ro
+  LANGSMITH_TRACING: "true"
+  LANGSMITH_ENDPOINT: https://eu.api.smith.langchain.com

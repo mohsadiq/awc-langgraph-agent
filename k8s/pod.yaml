@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent
+spec:
+  containers:
+    - name: agent
+      image: awc-agent:dev
+      imagePullPolicy: Never # use the image copied in with `minikube image load`
+      env:
+        - name: SQLGUARD_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: db-secrets
+              key: READER_PASSWORD    
+      envFrom:
+        - configMapRef:
+            name: agent-config
+        - secretRef:
+            name: agent-secrets
+      ports:
+        - containerPort: 8000
+      

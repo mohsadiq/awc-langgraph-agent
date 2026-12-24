@@ -1,0 +1,38 @@
+# A Job runs a Pod until it succeeds once, then stops.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-init
+spec:
+  backoffLimit: 4 # give up after this many failed tries
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: init
+          image: mcr.microsoft.com/mssql/server:2022-latest # only used for its sqlcmd tool
+          command:
+            - /opt/mssql-tools18/bin/sqlcmd
+            - -C
+            - -b # fail the Job if the SQL fails
+            - -S
+            - db # the Service name
+            - -U
+            - sa
+            - -P
+            - $(SA_PASSWORD)
+            - -v
+            - ReaderPassword=$(READER_PASSWORD)
+            - -i
+            - /scripts/init.sql
+          envFrom:
+            - secretRef:
+                name: db-secrets
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        # A ConfigMap can also appear as files inside a Pod.
+        - name: scripts
+          configMap:
+            name: db-init

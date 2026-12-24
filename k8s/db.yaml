@@ -1,0 +1,95 @@
+# A Service gives the database a stable name: other Pods reach it at db:1433.
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+spec:
+  clusterIP: None # headless: the name points straight at the database Pod
+  selector:
+    app: db
+  ports:
+    - port: 1433
+---
+# A StatefulSet is for Pods that keep data: the Pod is always db-0 and gets its volumes back.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+spec:
+  serviceName: db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      # Runs to completion before the database starts.
+      initContainers:
+        - name: download-backup
+          image: curlimages/curl:8.11.1
+          securityContext:
+            runAsUser: 0 # needed to write to the new volume
+          command:
+            - sh
+            - -c
+            - >
+              test -s /backup/aw.bak && echo "backup present" ||
+              { curl -fL -o /backup/aw.tmp
+              https://github.com/Microsoft/sql-server-samples/releases/download/adventureworks/AdventureWorksLT2022.bak
+              && mv /backup/aw.tmp /backup/aw.bak; }
+          volumeMounts:
+            - name: backup
+              mountPath: /backup
+      containers:
+        - name: sqlserver
+          image: mcr.microsoft.com/mssql/server:2022-latest # amd64 only
+          env:
+            - name: ACCEPT_EULA
+              value: "Y"
+            - name: MSSQL_MEMORY_LIMIT_MB
+              value: "2048"
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-secrets
+                  key: SA_PASSWORD
+          ports:
+            - containerPort: 1433
+          # The Pod only counts as Ready once SQL Server answers a query.
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "SELECT 1"
+            periodSeconds: 10
+            timeoutSeconds: 10
+          resources:
+            requests:
+              memory: 2Gi
+            limits:
+              memory: 3Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/opt/mssql
+            - name: backup
+              mountPath: /backup
+  # Each entry becomes a PersistentVolumeClaim that outlives the Pod.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 5Gi
+    - metadata:
+        name: backup
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
