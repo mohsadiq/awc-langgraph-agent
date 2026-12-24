@@ -306,7 +306,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "awc-docs-pipeline", git = "https://github.com/mohsadiq/awc-docs-pipeline?rev=e792b6c5d1fa7c89c844f9560f03e7fa03047989" },
+    { name = "awc-docs-pipeline", git = "https://github.com/mohsadiq/awc-docs-pipeline?rev=48d6d0e143a59933a9df56852b990e1c9b75d79f" },
     { name = "chainlit", specifier = ">=2.12.0" },
     { name = "langchain", specifier = ">=1.7.1" },
     { name = "langchain-chroma", specifier = ">=1.2.0" },
@@ -330,10 +330,11 @@ dev = [
 [[package]]
 name = "awc-docs-pipeline"
 version = "0.1.0"
-source = { git = "https://github.com/mohsadiq/awc-docs-pipeline?rev=e792b6c5d1fa7c89c844f9560f03e7fa03047989#e792b6c5d1fa7c89c844f9560f03e7fa03047989" }
+source = { git = "https://github.com/mohsadiq/awc-docs-pipeline?rev=48d6d0e143a59933a9df56852b990e1c9b75d79f#48d6d0e143a59933a9df56852b990e1c9b75d79f" }
 dependencies = [
     { name = "chromadb" },
     { name = "ollama" },
+    { name = "openai" },
     { name = "pydantic-settings" },
     { name = "pymupdf" },
     { name = "python-frontmatter" },

@@ -7,10 +7,10 @@ from awc_agent.config import Settings, get_settings
 
 
 def _openai_options(s: Settings) -> dict[str, Any]:
-    key = s.openai_api_key.get_secret_value() if s.openai_api_key else ""
-    if not key:
-        raise ValueError("LLM_PROVIDER is openai, but OPENAI_API_KEY is empty. Set it in .env.")
-    options = {"api_key": key, "reasoning_effort": s.openai_reasoning_effort}
+    options = {
+        "api_key": s.require_openai_key("LLM_PROVIDER"),
+        "reasoning_effort": s.openai_reasoning_effort,
+    }
     # OpenAI models can reject a temperature while reasoning is on.
     if s.openai_reasoning_effort == "none":
         options["temperature"] = 0

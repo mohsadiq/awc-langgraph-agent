@@ -1,6 +1,6 @@
 # Full demo: SQL Server with AdventureWorksLT, the read-only login, and the agent UI.
 # Ollama runs on the host (Docker on macOS can't use the GPU); pull the models first.
-# With LLM_PROVIDER=openai, only the embedding model is needed.
+# With OpenAI for both chat and embeddings, Ollama isn't needed.
 #
 #   cp .env.example .env    # set SA_PASSWORD and READER_PASSWORD
 #   docker compose up --build
