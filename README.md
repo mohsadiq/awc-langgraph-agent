@@ -99,7 +99,7 @@ ollama pull nomic-embed-text
 
 ### Using OpenAI instead of a local chat model
 
-If your machine can't run a 14B model, skip `qwen2.5:14b` and set these in `.env` after copying it below. You still need Ollama for the 274 MB embedding model.
+If your machine can't run a 14B model, skip `qwen2.5:14b`. After copying `.env` below, comment out its Ollama block, turn on the OpenAI one and add your key. You still need Ollama for the 274 MB embedding model.
 
 ```bash
 LLM_PROVIDER=openai
