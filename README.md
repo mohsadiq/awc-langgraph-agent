@@ -56,7 +56,9 @@ flowchart TD
 flowchart TD
     Q[Question] --> IG[Input guard<br/>injection · destructive SQL · bulk PII]
     IG -- blocked --> OG
-    IG --> R{Router<br/>4 yes/no signals + sub-queries}
+    IG --> FU[Follow-up<br/>complete it from the last 3 exchanges]
+    FU -- blocked --> OG
+    FU --> R{Router<br/>4 yes/no signals + sub-queries}
     R -- docs --> RAG
     R -- sql --> SQL
     R -- hybrid --> RAG & SQL
@@ -86,6 +88,7 @@ flowchart TD
 - **Orchestration:** a LangGraph `StateGraph` with three subgraphs and conditional edges, not a single ReAct loop. Every path through it is visible and testable.
 - **Document index:** built by [awc-docs-pipeline](https://github.com/mohsadiq/awc-docs-pipeline), which embeds only changed files and publishes a new index only if search still finds the right documents. The agent only reads it.
 - **Streaming:** the web UI shows which source is being used, then the answer as it is written. Text is held back until it can't be part of an email or phone number, so redaction still works, and the checked answer replaces the streamed one at the end.
+- **Short-term memory:** a follow-up such as *What's its warranty?* is rewritten into a complete question using the last 3 exchanges, then checked by the input guard again ([ADR 0009](docs/adr/0009-short-term-memory.md)).
 - **Persistence:** a SQLite checkpointer. A pending approval survives closing the app.
 - **Models:** `init_chat_model` with the provider set in `.env`. The default is `qwen2.5:14b` on Ollama; OpenAI also works. Embeddings always use `nomic-embed-text` on Ollama.
 
@@ -256,6 +259,7 @@ Each has a short record in [docs/adr](docs/adr/).
 - **Regex guards miss paraphrases.** A reworded injection gets past the filter and relies on the prompt; an LLM-based classifier would be a further layer.
 - **The action limit is per conversation**, not per customer, because there are no user accounts.
 - **Redaction covers emails and phone numbers only.** Names and addresses would need an NER tool such as Presidio.
+- **Memory covers the last 3 exchanges of one conversation.** It was tested on 14 short conversations with `gpt-6-luna` (13 correct), not yet with `qwen2.5:14b`.
 - **Refreshing the UI during an approval** starts a new conversation; the paused one stays in `checkpoints.db`.
 - **Next:** keep the document half of hybrid answers, a smaller model for chunk grading to cut latency, and exposing document search as a second MCP server.
 
@@ -265,7 +269,7 @@ Each has a short record in [docs/adr](docs/adr/).
 app/chainlit_app.py        Web UI
 src/awc_agent/
   graph.py                 Main graph: guards, router, subgraphs, synthesizer
-  nodes/                   Router and synthesizer
+  nodes/                   Follow-up memory, router and synthesizer
   subgraphs/               rag_agent, sql_agent, action_agent
   rag/                     Chroma index and hybrid retriever
   guardrails/              Input and output guards
@@ -274,7 +278,7 @@ src/awc_agent/
   observability.py         LangSmith setup and trace IDs
   streaming.py             Streams answers to the web UI
 data/                      Synthetic policies (Markdown) and PDFs
-evals/                     Golden, held-out, routing, red-team and retrieval sets
+evals/                     Golden, held-out, follow-up, routing, red-team and retrieval sets
 tests/                     Unit and graph tests with fake models
 docker/, Dockerfile, docker-compose.yml
 ```

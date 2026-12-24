@@ -12,3 +12,4 @@ Short records of the main design choices: the context, the decision, and what it
 | [0006](0006-deterministic-evals.md) | Deterministic eval checks instead of an LLM judge | Accepted |
 | [0007](0007-human-approval-for-actions.md) | Every side effect waits for human approval | Accepted |
 | [0008](0008-quote-rule.md) | Catch quote requests with a rule, not a new model | Accepted |
+| [0009](0009-short-term-memory.md) | Complete follow-up questions instead of passing the conversation around | Accepted |

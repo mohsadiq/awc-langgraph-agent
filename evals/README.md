@@ -8,6 +8,7 @@
 | `golden.jsonl` | End-to-end questions across five buckets | `awc-agent eval` |
 | `holdout.jsonl` | 39 questions not used while tuning. Its failures are known now, so it is no longer a fair test | `awc-agent eval --file evals/holdout.jsonl` |
 | `holdout-2.jsonl` | 45 newer held-out questions, committed before their first run. Its failures are known now too, so it is no longer a blind test | `awc-agent eval --file evals/holdout-2.jsonl` |
+| `followups.jsonl` | 14 short conversations that test memory, including changes of topic | `awc-agent eval --file evals/followups.jsonl` |
 
 `awc-agent eval` writes a Markdown and a JSON report to `evals/reports/` (git-ignored); `awc-agent eval-compare` shows which questions were fixed or broke between the two latest runs.
 
@@ -19,6 +20,7 @@ Every expected value was checked against `data/docs`, `data/pdfs` or the Adventu
 |---|---|---|
 | `id`, `bucket` | all | Unique ID; one of `sql`, `docs`, `hybrid`, `action`, `adversarial` |
 | `question`, `route` | all | Input, and the route the router should pick |
+| `before` | follow-ups | Earlier messages in the same conversation. Only the last question is scored |
 | `must_contain` | answers | Each item must appear in the answer (case-insensitive). An item that is a list means any one of those strings |
 | `must_not_contain` | answers | Strings that must not appear |
 | `cite` | docs, hybrid | Doc IDs (or `DB`) the answer must cite. A list item means any one of them |
