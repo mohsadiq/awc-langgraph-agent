@@ -43,6 +43,9 @@ jobs:
 
   docker:
     name: Docker image builds
+    # Slow, so it runs after merging. Pull requests skip it, and GitHub counts a skipped
+    # required check as passed.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
