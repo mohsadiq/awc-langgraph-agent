@@ -1,3 +1,4 @@
+import logging
 import re
 from typing import Literal
 
@@ -5,6 +6,8 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 RouteName = Literal["sql", "docs", "hybrid", "action", "out_of_scope"]
 
@@ -148,7 +151,8 @@ def build_classifier(llm: BaseChatModel) -> Runnable:
 def route_question(question: str, classifier: Runnable) -> RouteDecision:
     try:
         signals = classifier.invoke({"question": question})
-    except Exception:
+    except Exception as e:
+        logger.warning("Router failed, using the docs route: %s: %s", type(e).__name__, e)
         return FALLBACK
     signals = apply_quote_rule(question, signals)
     signals = apply_policy_rules(question, signals)

@@ -104,3 +104,13 @@ def test_action_limit_is_enforced_per_thread(tmp_path, monkeypatch):
     assert '"rule": "action_limit"' in log.read_text()
     # A misrouted question with no tool call still gets a real answer after the limit.
     assert third["answer"] == "You can delete your account in Settings."
+
+
+def test_reply_made_of_content_blocks_is_returned_as_text():
+    # OpenAI's Responses API sends blocks instead of a string.
+    reply = AIMessage(content=[{"type": "text", "text": "Which order is it?"}])
+    graph = build_action_graph(FakeToolModel(messages=iter([reply])), [])
+
+    state = asyncio.run(graph.ainvoke({"question": "start a return"}))
+
+    assert state["answer"] == "Which order is it?"

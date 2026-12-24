@@ -16,6 +16,8 @@ class Settings(BaseSettings):
 
     llm_provider: str = "ollama"
     llm_model: str = "qwen2.5:14b"
+    openai_api_key: SecretStr | None = None
+    openai_reasoning_effort: str = "none"
 
     sqlguard_dir: Path = Path("../sqlguard-mcp")
     # Installed sqlguard-mcp command (Docker). Empty: run it from sqlguard_dir with uv.

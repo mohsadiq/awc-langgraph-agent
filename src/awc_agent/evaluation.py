@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from langchain_core.callbacks import get_usage_metadata_callback
 from langgraph.types import Command
 
 from awc_agent.graph import REFUSAL
@@ -32,6 +33,8 @@ class CaseResult:
     latency_s: float
     trace_id: str = ""
     sql_attempts: int | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
     proposal: dict[str, Any] | None = None
     error: str = ""
     passed: bool = field(init=False)
@@ -93,7 +96,10 @@ async def run_case(agent, case: dict, run_id: str) -> CaseResult:
     )
     start = time.perf_counter()
     try:
-        state = await agent.ainvoke({"question": case["question"], "trace_id": trace_id}, config)
+        with get_usage_metadata_callback() as usage:
+            state = await agent.ainvoke(
+                {"question": case["question"], "trace_id": trace_id}, config
+            )
         latency = time.perf_counter() - start
         proposal = None
         if state.get("__interrupt__"):
@@ -124,6 +130,8 @@ async def run_case(agent, case: dict, run_id: str) -> CaseResult:
         latency_s=latency,
         trace_id=state.get("trace_id", ""),
         sql_attempts=sql.get("attempts"),
+        input_tokens=sum(u["input_tokens"] for u in usage.usage_metadata.values()),
+        output_tokens=sum(u["output_tokens"] for u in usage.usage_metadata.values()),
         proposal=proposal,
     )
 
@@ -153,6 +161,10 @@ def summarize(results: list[CaseResult]) -> dict[str, Any]:
         "errors": sum(bool(r.error) for r in results),
         "by_check": by_check,
         "by_bucket": by_bucket,
+        "tokens": {
+            "input": sum(r.input_tokens for r in results),
+            "output": sum(r.output_tokens for r in results),
+        },
         "latency_s": {
             "mean": round(statistics.mean(latencies), 2),
             "p95": round(latencies[max(0, round(0.95 * len(latencies)) - 1)], 2),
@@ -170,6 +182,7 @@ def render_markdown(summary: dict, results: list[CaseResult], meta: dict) -> str
         f"- Overall: **{_rate(summary['passed'], summary['total'])}**, errors: {summary['errors']}",
         f"- Latency: mean {summary['latency_s']['mean']} s, "
         f"p95 {summary['latency_s']['p95']} s, max {summary['latency_s']['max']} s",
+        f"- Tokens: {summary['tokens']['input']:,} in, {summary['tokens']['output']:,} out",
         "",
         "## By check",
         "",
