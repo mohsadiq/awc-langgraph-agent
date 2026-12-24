@@ -98,7 +98,48 @@ flowchart TD
 
 ## Quickstart
 
-You need an [OpenAI API key](https://platform.openai.com/api-keys) with access to `gpt-6-luna` and `text-embedding-3-small`. Questions, documents and query results are sent to OpenAI. To keep everything on your machine, use Ollama instead.
+Runs on OpenAI. You need [Docker](https://www.docker.com/products/docker-desktop/) and an [OpenAI API key](https://platform.openai.com/api-keys) with access to `gpt-6-luna` and `text-embedding-3-small`.
+
+```bash
+git clone https://github.com/mohsadiq/awc-langgraph-agent
+cd awc-langgraph-agent
+cp .env.example .env      # set OPENAI_API_KEY in .env
+docker compose up --build
+```
+
+Open http://localhost:8000 and try:
+
+- *Which road bike costs the most, and what is its warranty?*
+- *What is the price of the cheapest road bike?*, then *What warranty does that bike's frame have?*
+- *Start a return for order SO71774, item 2.*
+
+That is all you need to set: the example database passwords work as they are, since the database isn't reachable from outside Docker. The first start downloads the AdventureWorksLT backup, restores it, creates the read-only login and indexes the documents. SQL Server's image is x86-only, so on Apple Silicon enable Rosetta in Docker Desktop. If you change a document and the new index fails its search check, the app starts on the previous one and logs a warning. `docker compose down` stops everything; add `-v` to delete the data too.
+
+Questions, documents and query results are sent to OpenAI. To keep everything on your machine, [use Ollama](#using-ollama-instead-of-openai).
+
+### Local development
+
+Requires Python 3.11+, [uv](https://docs.astral.sh/uv/) and Docker.
+
+1. Clone [sqlguard-mcp](https://github.com/mohsadiq/sqlguard-mcp) next to this repo (`../sqlguard-mcp`). Follow its [Quickstart](https://github.com/mohsadiq/sqlguard-mcp#quickstart) up to step 3, which installs the ODBC driver, starts the database and creates `.env.mcp` with the read-only password.
+2. In this repo:
+
+   ```bash
+   uv sync
+   cp .env.example .env                           # set OPENAI_API_KEY
+   uv run awc-docs-pipeline                       # build the document index
+   uv run chainlit run app/chainlit_app.py        # web UI on localhost:8000
+   uv run awc-agent chat                          # or the terminal chat
+   ```
+
+| Command | Purpose |
+|---|---|
+| `awc-docs-pipeline` | Update the document index from `data/`. Restart the agent afterwards to use it |
+| `awc-agent chat [--thread ID]` | Terminal chat; resume a paused approval with `--thread` |
+| `awc-agent eval [--file F] [--bucket B]` | Run an eval set (default: golden) and write a report to `evals/reports/` |
+| `awc-agent eval-compare` | Compare the two latest eval reports |
+| `awc-agent route-eval` | Router accuracy on `evals/routing.jsonl` |
+| `awc-agent mcp-check` | Smoke-test the sqlguard-mcp connection |
 
 ### Using Ollama instead of OpenAI
 
@@ -109,37 +150,7 @@ ollama pull qwen2.5:14b
 ollama pull nomic-embed-text
 ```
 
-After copying `.env` below, comment out its two OpenAI blocks and turn on the Ollama ones. If you already have an index, run `uv run awc-docs-pipeline` after switching; the agent refuses to search an index built with a different model. Docker does this at startup.
-
-### Docker (everything in one command)
-
-```bash
-cp .env.example .env      # set OPENAI_API_KEY, SA_PASSWORD and READER_PASSWORD
-docker compose up --build
-```
-
-Open http://localhost:8000. The first start downloads the AdventureWorksLT backup, restores it, creates the read-only login and indexes the documents. If you change a document and the new index fails its search check, the app starts on the previous one and logs a warning. SQL Server's image is x86-only, so on Apple Silicon enable Rosetta in Docker Desktop.
-
-### Local development
-
-Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and [sqlguard-mcp](https://github.com/mohsadiq/sqlguard-mcp) cloned next to this repo with its database running.
-
-```bash
-uv sync
-cp .env.example .env                           # set OPENAI_API_KEY
-uv run awc-docs-pipeline                       # build the document index
-uv run chainlit run app/chainlit_app.py        # web UI on localhost:8000
-uv run awc-agent chat                          # or the terminal chat
-```
-
-| Command | Purpose |
-|---|---|
-| `awc-docs-pipeline` | Update the document index from `data/`. Restart the agent afterwards to use it |
-| `awc-agent chat [--thread ID]` | Terminal chat; resume a paused approval with `--thread` |
-| `awc-agent eval [--bucket B]` | Run the golden set and write a report to `evals/reports/` |
-| `awc-agent eval-compare` | Compare the two latest eval reports |
-| `awc-agent route-eval` | Router accuracy on `evals/routing.jsonl` |
-| `awc-agent mcp-check` | Smoke-test the sqlguard-mcp connection |
+In `.env`, comment out the two OpenAI blocks and turn on the Ollama ones, then start the app as above. If you already have an index, run `uv run awc-docs-pipeline` after switching; the agent refuses to search an index built with a different model. Docker does this at startup.
 
 ## Results
 
