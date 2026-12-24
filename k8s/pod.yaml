@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent
+spec:
+  containers:
+    - name: agent
+      image: awc-agent:dev
+      imagePullPolicy: Never # use the image copied in with `minikube image load`
+      envFrom:
+        - configMapRef:
+            name: agent-config
+        - secretRef:
+            name: agent-secrets
+      ports:
+        - containerPort: 8000
