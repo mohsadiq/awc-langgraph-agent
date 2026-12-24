@@ -163,7 +163,7 @@ A fix that looked right made the agent worse, and only the eval caught it. Two l
 
 - **Confident wrong answers when a policy question is routed to SQL.** *What is the maximum rider weight for road bikes?* came back as "9430.14 pounds", read from the `Product.Weight` column (the policy says 275 lb). *What extra discount do Platinum members get?* came back as "none" (the policy says 5%). The output guard passed both, because it checks that sources are cited, not that the claim is true.
 - **Product names:** the database stores `Classic Vest, M`, so a query for `'Classic Vest'` finds nothing.
-- **Quote requests still go to SQL** instead of the action subgraph, as in the golden set.
+- **Quote requests went to SQL** instead of the action subgraph, as in the golden set. A rule has since fixed these cases ([ADR 0008](docs/adr/0008-quote-rule.md)).
 - **A retrieval miss** on a fact in the wholesale PDF.
 
 **Second held-out set.** Once those failures were known, the first set was no longer a fair test, so [evals/holdout-2.jsonl](evals/holdout-2.jsonl) has 45 more questions, also committed before their first run. The agent scored **73%** and failed all 8 questions that need both the database and the documents. The 12 failures have four causes:
@@ -266,3 +266,7 @@ docker/, Dockerfile, docker-compose.yml
 ```
 
 All company data is synthetic. AdventureWorksLT is Microsoft's sample database.
+
+## License
+
+[MIT](LICENSE)
