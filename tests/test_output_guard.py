@@ -2,6 +2,7 @@ import pytest
 from langchain_core.documents import Document
 
 from awc_agent.guardrails.output_guard import (
+    StreamRedactor,
     is_grounded,
     redact_pii,
     unsupported_numbers,
@@ -51,3 +52,26 @@ def test_unsupported_numbers(answer, expected):
     question, row, policy = "Price for 30 locks?", "ListPrice\n3578.2700", "45 days"
 
     assert unsupported_numbers(answer, question, row, policy) == expected
+
+
+@pytest.mark.parametrize("size", [1, 2, 3, 7, 50])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Email jane.doe@adventure-works.com or call 245-555-0173 today, please.",
+        "Call (245) 555-0173 or +1 245 555 0173 now. ",
+        "Phone: 245 555 0173\nOrders: 12 bikes, 3 helmets\n",
+        "Write to returns@awc.example.com or call 1-800-555-0142 for help.",
+        "| Road-150 Red | 3578.2700 |\n| Cable Lock | 25.00 |\n",
+    ],
+)
+def test_streamed_text_never_differs_from_the_redacted_answer(text, size):
+    redactor, shown = StreamRedactor(), ""
+    final = redact_pii(text)[0]
+
+    for i in range(0, len(text), size):
+        shown += redactor.feed(text[i : i + size])
+        # Text on screen can't be taken back, so every step must already match.
+        assert final.startswith(shown)
+
+    assert shown
