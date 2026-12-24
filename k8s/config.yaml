@@ -8,3 +8,5 @@ data:
   LLM_MODEL: gpt-6-luna
   EMBEDDING_PROVIDER: openai
   EMBEDDING_MODEL: text-embedding-3-small
+  SQLGUARD_SERVER: db,1433
+  SQLGUARD_USER: copilot_ro
