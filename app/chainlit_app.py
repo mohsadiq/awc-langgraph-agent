@@ -31,7 +31,7 @@ async def start() -> None:
     except Exception as e:
         await cl.Message(
             f"The agent couldn't start: `{type(e).__name__}: {e}`\n\n"
-            "Check `.env`, and that Ollama and the sqlguard database are running, "
+            "Check `.env`, and that the sqlguard database (and Ollama, if used) is running, "
             "then restart the app."
         ).send()
         return

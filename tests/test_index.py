@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from awc_docs_pipeline.manifest import IndexSettings
 from awc_docs_pipeline.retrieval import load_questions
 from awc_docs_pipeline.run import Outcome, run_pipeline
@@ -32,3 +33,18 @@ def test_agent_can_search_an_index_built_by_the_pipeline(tmp_path):
     assert {i for q in questions for i in q.expected} <= {
         d.metadata["doc_id"] for d in retriever.docs
     }
+
+
+def test_index_built_with_another_model_is_refused(tmp_path):
+    index, embeddings = tmp_path / "index", DeterministicFakeEmbedding(size=16)
+    built_with = IndexSettings(embedding_model="nomic-embed-text")
+    run_pipeline(ROOT / "data", index, built_with, embeddings.embed_documents, None, 1.0)
+    settings = Settings(
+        chroma_dir=index,
+        embedding_provider="openai",
+        embedding_model="text-embedding-3-small",
+        openai_api_key="sk-test",
+    )
+
+    with pytest.raises(ValueError, match="built with nomic-embed-text.*awc-docs-pipeline"):
+        get_vector_store(settings)

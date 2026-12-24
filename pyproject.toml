@@ -40,7 +40,7 @@ dev = [
 ]
 # Builds the document index. Pinned to a commit, so the index format can't change under us.
 [tool.uv.sources]
-awc-docs-pipeline = { git = "https://github.com/mohsadiq/awc-docs-pipeline", rev = "e792b6c5d1fa7c89c844f9560f03e7fa03047989" }
+awc-docs-pipeline = { git = "https://github.com/mohsadiq/awc-docs-pipeline", rev = "48d6d0e143a59933a9df56852b990e1c9b75d79f" }
 
 [tool.ruff]
 line-length = 100
