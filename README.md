@@ -4,7 +4,7 @@
 
 A customer-service agent for Adventure Works Cycles, a fictional bike company. It answers from a SQL Server database (through a guard-railed MCP server) and from policy documents, manuals and PDFs (through hybrid RAG). Any action with side effects waits for a person to approve it. Everything is measured with 129 eval questions and traced end to end.
 
-Built with LangGraph, LangChain, MCP, Chroma, Chainlit and Ollama. Runs fully locally.
+Built with LangGraph, LangChain, MCP, Chroma, Chainlit and Ollama. Runs fully locally by default, or with an OpenAI chat model.
 
 ![Demo: a question answered from the database and a policy, a return that waits for approval, and a blocked DROP TABLE request](docs/images/demo.gif)
 
@@ -86,7 +86,7 @@ flowchart TD
 - **Orchestration:** a LangGraph `StateGraph` with three subgraphs and conditional edges, not a single ReAct loop. Every path through it is visible and testable.
 - **Document index:** built by [awc-docs-pipeline](https://github.com/mohsadiq/awc-docs-pipeline), which embeds only changed files and publishes a new index only if search still finds the right documents. The agent only reads it.
 - **Persistence:** a SQLite checkpointer. A pending approval survives closing the app.
-- **Models:** `init_chat_model` with the provider set in `.env`. The default is `qwen2.5:14b` on Ollama, with `nomic-embed-text` for embeddings.
+- **Models:** `init_chat_model` with the provider set in `.env`. The default is `qwen2.5:14b` on Ollama; OpenAI also works. Embeddings always use `nomic-embed-text` on Ollama.
 
 ## Quickstart
 
@@ -96,6 +96,18 @@ You need [Ollama](https://ollama.com) running with the models pulled:
 ollama pull qwen2.5:14b
 ollama pull nomic-embed-text
 ```
+
+### Using OpenAI instead of a local chat model
+
+If your machine can't run a 14B model, skip `qwen2.5:14b` and set these in `.env` after copying it below. You still need Ollama for the 274 MB embedding model.
+
+```bash
+LLM_PROVIDER=openai
+LLM_MODEL=gpt-6-luna
+OPENAI_API_KEY=<your key>
+```
+
+Questions, retrieved text and query results are then sent to OpenAI. The results below are for `qwen2.5:14b` only.
 
 ### Docker (everything in one command)
 
@@ -234,7 +246,7 @@ Each has a short record in [docs/adr](docs/adr/).
 - **Deterministic evals** ([ADR 0006](docs/adr/0006-deterministic-evals.md)). Expected facts, citations, routes and tool arguments are checked with plain code instead of an LLM judge: free, repeatable, and runnable offline.
 - **Database wins for facts, documents for policy** ([ADR 0005](docs/adr/0005-database-wins-for-facts.md)). Conflicts are reported, not hidden.
 - **Human approval for every side effect** ([ADR 0007](docs/adr/0007-human-approval-for-actions.md)). `interrupt()` plus a checkpointer, so approvals survive restarts.
-- **Local first.** Ollama for both models; any `init_chat_model` provider works by changing `.env`.
+- **Local first.** Ollama for both models by default. The chat model can be switched to OpenAI in `.env`; other `init_chat_model` providers also need their LangChain package.
 
 ## Limitations and next steps
 

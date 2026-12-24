@@ -48,7 +48,7 @@ def build_action_graph(
         msg = await planner.ainvoke({"question": state["question"]})
         calls = [c for c in msg.tool_calls if c["name"] in tools_by_name]
         if not calls:
-            return {"proposal": None, "answer": msg.content or NEED_DETAILS}
+            return {"proposal": None, "answer": msg.text or NEED_DETAILS}
         # Checked only for real tool calls, so a misrouted question still gets an answer,
         # and before approval, so a reviewer is never asked to approve a refused action.
         if state.get("action_count", 0) >= max_actions:

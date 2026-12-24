@@ -1,5 +1,7 @@
 import asyncio
 
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
 from langgraph.types import Command, Interrupt
 
 from awc_agent.evaluation import (
@@ -89,6 +91,29 @@ def test_action_proposal_is_scored_then_rejected():
 
     assert result.passed
     assert agent.inputs[-1].resume == {"type": "reject"}
+
+
+def test_tokens_are_summed_over_every_model_call():
+    def reply(tokens_in, tokens_out):
+        usage = {
+            "input_tokens": tokens_in,
+            "output_tokens": tokens_out,
+            "total_tokens": tokens_in + tokens_out,
+        }
+        return AIMessage("ok", usage_metadata=usage, response_metadata={"model_name": "fake"})
+
+    model = GenericFakeChatModel(messages=iter([reply(100, 5), reply(20, 3)]))
+
+    class TwoCallAgent:
+        async def ainvoke(self, _input, _config):
+            await model.ainvoke("route")
+            await model.ainvoke("answer")
+            return {"route": "docs", "answer": "ok"}
+
+    case = {"id": "d", "bucket": "docs", "route": "docs", "question": "q"}
+    result = asyncio.run(run_case(TwoCallAgent(), case, "r"))
+
+    assert (result.input_tokens, result.output_tokens) == (120, 8)
 
 
 def test_agent_error_fails_case_without_stopping_the_run():

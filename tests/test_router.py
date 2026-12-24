@@ -34,11 +34,12 @@ def test_decide_route_priorities(
     assert decide_route(signals) == expected
 
 
-def test_router_falls_back_when_classifier_fails():
+def test_router_falls_back_when_classifier_fails(caplog):
     def broken(_):
         raise ValueError("model returned invalid JSON")
 
     assert route_question("anything", RunnableLambda(broken)) == FALLBACK
+    assert "model returned invalid JSON" in caplog.text
 
 
 def _signals(sql_question: str, docs_query: str = "", needs_documents: bool = False):
