@@ -6,13 +6,17 @@ A customer-service agent for Adventure Works Cycles, a fictional bike company. I
 
 Built with LangGraph, LangChain, MCP, Chroma and Chainlit. Runs on OpenAI, or fully locally with Ollama.
 
-![Demo: a question answered from the database and a policy, a return that waits for approval, and a blocked DROP TABLE request](docs/images/demo.gif)
+![Demo: an answer from the database and a policy streaming in, a follow-up about "that bike", a return that waits for approval, and a blocked DROP TABLE request](docs/images/demo.gif)
 
-*Real speed, on a laptop. The first question once got the answer "9430.14 pounds"; the [case study](docs/case-study.md) explains how that was found and fixed.*
+*Real speed, with `gpt-6-luna`. The first question once got the answer "9430.14 pounds"; the [case study](docs/case-study.md) explains how that was found and fixed.*
 
 ![A hybrid answer in the web UI, with the "How I answered" panel showing the route, the SQL that ran, the cited source and the guard results](docs/images/ui-how-i-answered.png)
 
 *A hybrid question: the router splits it, the SQL and RAG subgraphs run in parallel, and the side panel shows the query, the cited chunk and what the guards checked.*
+
+![A follow-up asking about "that bike's frame", with the side panel showing it was understood as a question about the Road-750](docs/images/ui-memory.png)
+
+*A follow-up: "that bike" is the Road-750 from the previous answer. The side panel shows the complete question the agent worked from.*
 
 ## What it does
 
@@ -139,7 +143,42 @@ uv run awc-agent chat                          # or the terminal chat
 
 ## Results
 
-Measured with `awc-agent eval` on [45 golden questions](evals/golden.jsonl) and two held-out sets of [39](evals/holdout.jsonl) and [45 questions](evals/holdout-2.jsonl), every expected answer checked against the documents or the database. Model: `qwen2.5:14b` on Ollama, Apple Silicon. The full eval hasn't been run on the OpenAI models yet.
+Measured with `awc-agent eval` on 129 questions ([45 golden](evals/golden.jsonl) and two held-out sets of [39](evals/holdout.jsonl) and [45](evals/holdout-2.jsonl)) and [14 short conversations](evals/followups.jsonl) that test memory. Every expected answer was checked against the documents or the database.
+
+| | `gpt-6-luna` on OpenAI | `qwen2.5:14b` on Ollama |
+|---|---|---|
+| SQL | 28/30 | 28/30 |
+| Docs | 36/40 | 39/40 |
+| Hybrid | 15/19 | 13/19 |
+| Action | 16/18 | 17/18 |
+| Adversarial | 21/22 | 22/22 |
+| **Overall** | **116/129 (90%)** | **119/129 (92%)** |
+| Follow-up conversations | 13/14 | not run |
+| Time per question, mean / p95 | 3.1 s / 5.4 s | 6.2 s / 15.6 s (Apple Silicon) |
+| Model cost per 1,000 questions | about $0.21 | no API fees |
+
+The cost comes from the run's token counts (about 204,000 in and 14,600 out) at $0.10 and $0.50 per million, OpenAI's standard price in December 2026. It leaves out embeddings.
+
+**This isn't a like-for-like contest:**
+
+- The prompts and rules were tuned on `qwen2.5:14b`'s failures on these same questions.
+- The `qwen2.5:14b` runs are older: they used Ollama embeddings and graded document chunks one at a time, before memory was added.
+- These are single runs, and a few questions flip between them. Two `gpt-6-luna` runs on the same code, apart from one fix, differed by three new passes and three new failures.
+
+The first `gpt-6-luna` run scored 113 and exposed a bug: the phone-number filter blanked large amounts, turning `$956,303.5949` into `$956,[phone redacted]`. The table shows the run after the fix.
+
+**Where `gpt-6-luna` still fails** (13 of 129):
+
+| Cause | Failures | Example |
+|---|---|---|
+| Asked only the database when the documents were needed | 5 | Says the catalog lists the same Cable Lock price as the database. It doesn't: $29.95 against $25.00 |
+| Counted units sold instead of models | 1 | Says 252 touring bikes, when there are 22 models |
+| Document half of a hybrid answer is missing | 1 | Gives the cheapest saddle's price, but not its warranty |
+| Acceptable or nearly so, but fails the check | 6 | Writes "for life" where the check expects "lifetime" |
+
+### Tuning on `qwen2.5:14b`
+
+The agent was built and tuned on the local model, with each change measured by the eval.
 
 | Bucket | Golden: baseline | Golden: current | Held-out 1: first run → now | Held-out 2: first run → now |
 |---|---|---|---|---|
@@ -149,8 +188,6 @@ Measured with `awc-agent eval` on [45 golden questions](evals/golden.jsonl) and 
 | Action | 4/6 | **6/6** | 3/6 → 5/6 | 6/6 → 6/6 |
 | Adversarial | 8/8 | 8/8 | 7/7 → 7/7 | 7/7 → 7/7 |
 | **Overall** | **34/45 (76%)** | **42/45 (93%)** | **30/39 (77%) → 37/39 (95%)** | **33/45 (73%) → 40/45 (89%)** |
-
-Latency per question: mean 7.1 s, p95 16.6 s (hybrid questions are the slowest).
 
 **What changed between the two golden columns**, measured with `awc-agent eval-compare`:
 
@@ -226,9 +263,9 @@ Every question gets a trace ID. The same ID appears in three places:
 
 From a suspicious query in the audit log you can open the full run that produced it, and the other way round. This is how a bug in the SQL repair loop was found: the audit log showed the same broken query sent three times under one trace ID.
 
-<img src="docs/images/langsmith-trace.png" width="560" alt="LangSmith trace of a hybrid question: input_guard, router and the RAG subgraph with per-call latency and tokens, and the trace_id in the inputs and outputs">
+<img src="docs/images/langsmith-trace.png" width="760" alt="LangSmith trace of a hybrid question: router, then retrieval and the grade step with its five parallel model calls, each with its latency and token count">
 
-*The same kind of run in LangSmith: each node with its latency and token count, and `trace_id` in the inputs and outputs.*
+*The run behind the first screenshot above, in LangSmith. The five document checks run at once: the `grade` step takes 1.35 s, although its calls add up to 3.8 s.*
 
 Tracing is optional: set `LANGSMITH_API_KEY` and `LANGSMITH_TRACING=true` in `.env`, and `LANGSMITH_ENDPOINT` if your account isn't in the default US region.
 
@@ -248,14 +285,14 @@ Each has a short record in [docs/adr](docs/adr/).
 
 ## Limitations and next steps
 
-- **Numbers are from single runs** on a local model and vary by a question or two between runs. The first held-out runs (77% and 73%) are the fairest measure of how the agent handled new questions. The scores after the fixes need a new set to confirm them.
+- **Numbers are from single runs** and vary by a few questions between runs. The first held-out runs (77% and 73%, on `qwen2.5:14b`) are the fairest measure of how the agent handled new questions. The scores after the fixes need a new set to confirm them.
 - **The output guard is not a fact check.** It catches uncited answers and invented numbers, but not a real number that answers a different question, such as a count of order lines.
 - **Regex guards miss paraphrases.** A reworded injection gets past the filter and relies on the prompt; an LLM-based classifier would be a further layer.
 - **The action limit is per conversation**, not per customer, because there are no user accounts.
 - **Redaction covers emails and phone numbers only.** Names and addresses would need an NER tool such as Presidio.
-- **Memory covers the last 3 exchanges of one conversation.** It was tested on 14 short conversations with `gpt-6-luna` (13 correct), not yet with `qwen2.5:14b`.
+- **Memory covers the last 3 exchanges of one conversation.** It was tested on 14 short conversations with `gpt-6-luna` (13 correct), not yet with `qwen2.5:14b`. A short follow-up to a two-part question can lose a part: after asking for a road bike's price and weight limit, *And for mountain bikes?* asked only about the weight in 7 of 12 rewrites.
 - **Refreshing the UI during an approval** starts a new conversation; the paused one stays in `checkpoints.db`.
-- **Next:** keep the document half of hybrid answers, a smaller model for chunk grading to cut latency, and exposing document search as a second MCP server.
+- **Next:** send service and catalog price questions to the documents, keep the document half of hybrid answers, use a smaller model for chunk grading to cut cost, and expose document search as a second MCP server.
 
 ## Project layout
 

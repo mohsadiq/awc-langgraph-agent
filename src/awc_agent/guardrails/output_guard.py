@@ -3,9 +3,12 @@ import re
 from langchain_core.documents import Document
 
 EMAIL_RE = re.compile(r"\b[\w.+-]+@([\w-]+\.)+[a-z]{2,}\b", re.IGNORECASE)
-# The lookbehind stops prices like 3578.2700 from matching as phone numbers.
+# A dot before the last four digits only counts after an area code: 245.555.0173 is a phone
+# number, but 343.6496 (or the end of $956,303.5949) is an amount from the database.
 PHONE_RE = re.compile(
-    r"(?<![\w.$])(?:\+?1[\s.-]?)?(?:\(\d{2,3}\)\s?|\d{3}[\s.-])?\d{3}[\s.-]\d{4}\b"
+    r"(?<![\w.$])(?:\+?1[\s.-]?)?"
+    r"(?:(?:\(\d{2,3}\)\s?|\d{3}[\s.-])?\d{3}[\s-]|(?:\(\d{2,3}\)\s?|\d{3}\.)\d{3}\.)"
+    r"\d{4}\b"
 )
 CITATION_RE = re.compile(r"\[(DB|[A-Z]+-\d+)[^\]]*\]")
 
