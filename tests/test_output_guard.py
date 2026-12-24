@@ -19,6 +19,8 @@ POLICY = Document(page_content="x", metadata={"doc_id": "POL-001", "section": "1
         ("Write to returns@awc.example.com", "Write to returns@awc.example.com"),
         ("Call 1-800-555-0142", "Call 1-800-555-0142"),
         ("Road-150 Red | 3578.2700", "Road-150 Red | 3578.2700"),
+        ("Total $956,303.5949, cost 343.6496", "Total $956,303.5949, cost 343.6496"),
+        ("Call 245.555.0173", "Call [phone redacted]"),
         ("Effective 2025-01-01, order SO71774", "Effective 2025-01-01, order SO71774"),
     ],
 )
