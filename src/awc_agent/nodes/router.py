@@ -145,6 +145,8 @@ def decide_route(s: RouteSignals) -> RouteName:
 
 
 def build_classifier(llm: BaseChatModel) -> Runnable:
+    # The chat UI streams every model call in the graph, but this one is JSON for the code to read.
+    llm = llm.model_copy(update={"disable_streaming": True})
     return ROUTER_PROMPT | llm.with_structured_output(RouteSignals)
 
 

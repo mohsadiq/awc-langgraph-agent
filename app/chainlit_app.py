@@ -8,6 +8,7 @@ from langgraph.types import Command
 
 from awc_agent.config import get_settings
 from awc_agent.observability import configure_tracing, new_trace_id, run_config
+from awc_agent.streaming import stream_agent
 from awc_agent.ui import AgentService, explain, footer, format_proposal, parse_edit
 
 APPROVAL_TIMEOUT_S = 600
@@ -76,10 +77,18 @@ async def on_message(message: cl.Message) -> None:
     trace_id = new_trace_id()
     config = run_config(thread_id, trace_id, ["ui"])
 
+    # Created before the step, so it isn't nested inside it.
+    reply = cl.Message("")
     async with cl.Step(name="AWC agent", type="run") as step:
-        state = await service.agent.ainvoke(
-            {"question": message.content, "trace_id": trace_id}, config
-        )
+        inputs = {"question": message.content, "trace_id": trace_id}
+        async for kind, value in stream_agent(service.agent, inputs, config):
+            if kind == "status":
+                step.name = value
+                await step.update()
+            elif kind == "text":
+                await reply.stream_token(value)
+            else:
+                state = value
         step.output = f"route: {state.get('route')}"
 
     while state.get("__interrupt__"):
@@ -90,6 +99,7 @@ async def on_message(message: cl.Message) -> None:
     # The element name must appear in the message text; Chainlit turns it into a link
     # that opens the explanation in the side panel.
     details = cl.Text(name=EXPLAIN_LINK, content=explain(state), display="side")
-    await cl.Message(
-        f"{state['answer']}\n\n---\n{footer(state)} · {EXPLAIN_LINK}", elements=[details]
-    ).send()
+    # Replaces the streamed text with the answer that passed the output guard.
+    reply.content = f"{state['answer']}\n\n---\n{footer(state)} · {EXPLAIN_LINK}"
+    reply.elements = [details]
+    await reply.send()

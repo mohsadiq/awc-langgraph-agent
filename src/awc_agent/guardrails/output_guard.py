@@ -46,6 +46,30 @@ def redact_pii(text: str) -> tuple[str, int]:
     return text, count
 
 
+# Whitespace that can't be inside an email or a phone number: "245 555 0173" and
+# "(245) 555-0173" only have spaces after a digit or a bracket, and before another one.
+SAFE_BREAK_RE = re.compile(r"(?<![\d)\s])\s+|(?<=[\d)])\s+(?=[^\d(\s])")
+
+
+class StreamRedactor:
+    """Redact an answer while it is being written, holding back text that isn't safe to show yet."""
+
+    def __init__(self) -> None:
+        self.raw = ""
+        self._shown = ""
+
+    def feed(self, delta: str) -> str:
+        """Add text from the model and return the part that can now be shown."""
+        self.raw += delta
+        breaks = list(SAFE_BREAK_RE.finditer(self.raw))
+        if not breaks:
+            return ""
+        safe = redact_pii(self.raw[: breaks[-1].end()])[0]
+        new = safe[len(self._shown) :]
+        self._shown = safe
+        return new
+
+
 def is_grounded(answer: str, docs: list[Document], has_db_result: bool) -> bool:
     """True if the answer cites at least one source and only sources it was given."""
     cited = set(CITATION_RE.findall(answer))

@@ -85,6 +85,7 @@ flowchart TD
 
 - **Orchestration:** a LangGraph `StateGraph` with three subgraphs and conditional edges, not a single ReAct loop. Every path through it is visible and testable.
 - **Document index:** built by [awc-docs-pipeline](https://github.com/mohsadiq/awc-docs-pipeline), which embeds only changed files and publishes a new index only if search still finds the right documents. The agent only reads it.
+- **Streaming:** the web UI shows which source is being used, then the answer as it is written. Text is held back until it can't be part of an email or phone number, so redaction still works, and the checked answer replaces the streamed one at the end.
 - **Persistence:** a SQLite checkpointer. A pending approval survives closing the app.
 - **Models:** `init_chat_model` with the provider set in `.env`. The default is `qwen2.5:14b` on Ollama; OpenAI also works. Embeddings always use `nomic-embed-text` on Ollama.
 
@@ -271,6 +272,7 @@ src/awc_agent/
   tools/                   MCP client and mock action tools
   evaluation.py            Eval runner, scoring and comparison
   observability.py         LangSmith setup and trace IDs
+  streaming.py             Streams answers to the web UI
 data/                      Synthetic policies (Markdown) and PDFs
 evals/                     Golden, held-out, routing, red-team and retrieval sets
 tests/                     Unit and graph tests with fake models
