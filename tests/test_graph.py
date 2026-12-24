@@ -8,6 +8,7 @@ from langchain_core.runnables import RunnableLambda
 from awc_agent.config import get_settings
 from awc_agent.graph import REFUSAL, build_agent_graph
 from awc_agent.guardrails.output_guard import UNVERIFIED_NOTE
+from awc_agent.nodes.followup import FollowUp
 from awc_agent.nodes.router import RouteSignals
 from awc_agent.nodes.synthesizer import SQL_DENIED
 from awc_agent.rag.answer import Answer
@@ -56,6 +57,7 @@ def _run(
         return {**sql_state, "trace_id": inputs["trace_id"]}
 
     graph = build_agent_graph(
+        followup_rewriter=RunnableLambda(lambda _: FollowUp(needs_history=False)),
         classifier=RunnableLambda(lambda _: signals),
         rag_graph=RunnableLambda(fake_rag),
         sql_graph=RunnableLambda(fake_sql),

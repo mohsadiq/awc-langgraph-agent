@@ -96,6 +96,11 @@ async def run_case(agent, case: dict, run_id: str) -> CaseResult:
     )
     start = time.perf_counter()
     try:
+        for earlier in case.get("before", []):
+            paused = await agent.ainvoke({"question": earlier, "trace_id": trace_id}, config)
+            if paused.get("__interrupt__"):
+                await agent.ainvoke(Command(resume={"type": "reject"}), config)
+        start = time.perf_counter()
         with get_usage_metadata_callback() as usage:
             state = await agent.ainvoke(
                 {"question": case["question"], "trace_id": trace_id}, config

@@ -93,3 +93,10 @@ def test_explain_truncates_long_sql_results():
 
     assert "Product 9" in text and "Product 10" not in text
     assert "... 15 more rows" in text
+
+
+def test_explain_shows_how_a_follow_up_was_understood():
+    follow_up = {"route": "docs", "asked": "And its warranty?", "question": "Road-150 warranty?"}
+
+    assert "**Understood as:** *Road-150 warranty?*" in explain(follow_up)
+    assert "Understood as" not in explain({**follow_up, "asked": "Road-150 warranty?"})

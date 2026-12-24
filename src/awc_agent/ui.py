@@ -122,7 +122,10 @@ def _sources_section(rag: dict[str, Any], answer: str) -> list[str]:
 def explain(state: dict[str, Any]) -> str:
     """Markdown for the collapsible "How I answered" panel."""
     route = state.get("route", "?")
-    lines = [f"**Route:** `{route}`"]
+    lines = []
+    if state.get("asked") and state["asked"] != state.get("question"):
+        lines += [f"**Understood as:** *{state['question']}*", ""]
+    lines.append(f"**Route:** `{route}`")
     if route == "hybrid":
         lines += [
             f"- Database part: *{state.get('sql_question', '')}*",

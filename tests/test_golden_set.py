@@ -17,7 +17,8 @@ def _load(name: str) -> list[dict]:
 GOLDEN = _load("golden.jsonl")
 HOLDOUT = _load("holdout.jsonl")
 HOLDOUT_2 = _load("holdout-2.jsonl")
-CASES = GOLDEN + HOLDOUT + HOLDOUT_2
+FOLLOWUPS = _load("followups.jsonl")
+CASES = GOLDEN + HOLDOUT + HOLDOUT_2 + FOLLOWUPS
 IDS = [c["id"] for c in CASES]
 
 REQUIRED = {
@@ -34,7 +35,8 @@ def test_ids_are_unique():
 
 
 def test_no_question_is_repeated():
-    questions = [c["question"].lower() for c in CASES]
+    # A follow-up may repeat a question on purpose, to check that nothing carries over.
+    questions = [c["question"].lower() for c in GOLDEN + HOLDOUT + HOLDOUT_2]
 
     assert len(questions) == len(set(questions))
 
